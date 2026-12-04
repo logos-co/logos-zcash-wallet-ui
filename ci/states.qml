@@ -9,14 +9,8 @@ Item {
     // The host injects `logos`; the view finds this one by name up its context chain.
     property QtObject logos: QtObject {
         signal viewModuleReadyChanged(string moduleName, bool isReady)
-        signal intentRequested(string requestId, string intent, var params, string requesterName)
-        property var responses: []
-        property var requests: []
-        property var lastCallback: null
         function module(name) { return fake }
         function isViewModuleReady(name) { return true }
-        function request(intent, params, cb) { requests = requests.concat([{ intent: intent, params: params }]); lastCallback = cb }
-        function respond(id, ok, result, error) { responses = responses.concat([[id, ok, error]]) }
         function watch(reply, ok, err) { ok(reply) }
     }
 
@@ -48,6 +42,20 @@ Item {
         property string migrationJobKind: ""
         property string migrationError: ""
         property string torUseJson: ""
+        // An unlock delivered through intents_module, which the backend holds and answers.
+        property string unlockWallet: ""
+        property string unlockRequest: ""
+        signal unlockRequested(string wallet, string request)
+        signal accountsManageRequested()
+        // Asks through intents_module; how each ended comes back in intentAsked.
+        signal intentAsked(string intent, string outcome)
+        function askTorManage() { note("askTorManage", []) }
+        function askNodeConfigure(network) { note("askNodeConfigure", [network]) }
+        // Answers the request named, as the backend does; one it no longer holds stays as it is.
+        function dismissUnlock(request) {
+            note("dismissUnlock", [request])
+            if (request === unlockRequest) { unlockWallet = ""; unlockRequest = "" }
+        }
         // What setTorUse answers: "" or the refusal.
         property string torUseRefusal: ""
         property var calls: []
@@ -296,6 +304,14 @@ Item {
             expect("identifying: no per-server Tor switch", shownAny("torSwitch_zec.rocks"), false)
             expect("...Which Tor: the one with Logos, with its chip and Manage Tor",
                    [prop("publicTorBuiltIn", "checked"), shownAny("publicManageTor"), shownAny("proxyField")], [true, true, false])
+            vis("publicManageTor").activate()
+            expect("Manage Tor has the backend ask tor.manage", fake.last("askTorManage"), ["askTorManage"])
+            fake.intentAsked("tor.manage", "unavailable")
+            expect("...and says when the app is missing", v.torNote, "The Tor app is not installed.")
+            fake.intentAsked("tor.manage", "timeout")
+            expect("...or that the request did not go through", v.torNote, "That request did not go through (timeout).")
+            fake.intentAsked("tor.manage", "cancelled")
+            expect("...and nothing once the person cancels", v.torNote, "")
             expect("...and one operator sees both sides",
                    String(prop("oneOperatorNotice", "message")).indexOf("sees both sides") >= 0, true)
             click("publicTorOwn")
@@ -338,9 +354,9 @@ Item {
                    "In Logos takes over once Zebra is running for mainnet. Until then the wallet keeps using public sources.")
             expect("...with no sending choice until it does", shownAny("localSendsPane"), false)
             vis("manageLocalNodeButton").clicked()
-            var asked = logos.requests[logos.requests.length - 1]
-            expect("Open Zcash Zebra Node raises zcash.node.configure", asked ? asked.intent : "<none>", "zcash.node.configure")
-            logos.lastCallback({ ok: false, error: "unavailable" })
+            expect("Open Zcash Zebra Node has the backend ask zcash.node.configure for this network",
+                   fake.last("askNodeConfigure"), ["askNodeConfigure", "mainnet"])
+            fake.intentAsked("zcash.node.configure", "unavailable")
             expect("...and says when the app is missing", vis("localNodeNote") ? vis("localNodeNote").text : "", "The Zcash Zebra Node app is not installed.")
             v.localNodeNote = ""
             fake.localNodeJson = JSON.stringify({ available: true, network: "mainnet",
@@ -490,9 +506,10 @@ Item {
             expect("...public turns the local node off", fake.last("setLocalNode"), ["setLocalNode", false])
             fake.serversJson = scene.servers
             v.closeSheets()
-            // Another app asks to unlock a wallet before the choice is made.
+            // Another app asks to unlock a wallet before the choice is made: the backend holds it.
             fake.torUseJson = scene.torUse("identifying", false, false)
-            logos.intentRequested("r1", "zcash.wallet.unlock", { wallet: "w" }, "other_app")
+            fake.unlockWallet = "w"; fake.unlockRequest = "dw"
+            fake.unlockRequested("w", "dw")
         },
         function (v) {
             expect("an unlock waits for the choice", shown("openWalletSheet"), false)
@@ -502,6 +519,43 @@ Item {
         function (v) {
             expect("...then its sheet opens", shown("openWalletSheet"), true)
             expect("...for that wallet", prop("openNameField", "text"), "w")
+            // A newer ask: the backend answers the one on screen and holds the new one.
+            fake.unlockWallet = "v"; fake.unlockRequest = "dv"
+            fake.unlockRequested("v", "dv")
+        },
+        function (v) {
+            expect("a newer unlock takes the sheet", [shown("openWalletSheet"), prop("openNameField", "text")], [true, "v"])
+            expect("...saying another app asked", shown("unlockAskedLine"), true)
+            v.closeSheets()
+        },
+        function (v) {},
+        function (v) {
+            expect("closed: the backend is told which request it showed, and answers it", fake.last("dismissUnlock"), ["dismissUnlock", "dv"])
+            expect("...the view forgets it", prop("zcashWalletInternals", "unlockPending"), false)
+            fake.unlockWallet = "w"; fake.unlockRequest = "dw"
+            fake.unlockRequested("w", "dw")
+        },
+        function (v) {
+            expect("asked again: its sheet opens", [shown("openWalletSheet"), prop("openNameField", "text")], [true, "w"])
+            setText("openPasswordField", "pw")
+            click("openButton")
+            expect("Open sends the open for that wallet", fake.last("openWallet"), ["openWallet", "w"])
+        },
+        function (v) {},
+        function (v) {
+            expect("...and leaves the answer to the backend", fake.count("dismissUnlock"), 1)
+            // The backend answered once the open settled.
+            fake.unlockWallet = ""; fake.unlockRequest = ""
+        },
+        function (v) {
+            expect("answered: the view forgets it", [prop("zcashWalletInternals", "unlockPending"), v.unlockOpenSent, v.backendUnlockRequest], [false, false, ""])
+            fake.statusJson = JSON.stringify({ open: true, name: "w", network: "mainnet" })
+        },
+        function (v) {
+            v.selectTab(0)
+            fake.accountsManageRequested()
+            expect("zcash.accounts.manage through intents_module shows Settings", v.page, 4)
+            fake.statusJson = "{}"
         },
         // ---- a send the app prepared: its backend asked the wallet backend for it ----
         function (v) {

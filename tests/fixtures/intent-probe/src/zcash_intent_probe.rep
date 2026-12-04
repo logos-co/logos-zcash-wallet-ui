@@ -1,0 +1,14 @@
+// Test fixture: asks intents_module for an intent and publishes what came back.
+class ZcashIntentProbe
+{
+    // `paramsJson` is a JSON object.
+    SLOT(void ask(QString intent, QString paramsJson))
+    // The latest request's outcome: "asking", "waiting", "ok", "error: <code>" or "refused: <why>".
+    PROP(QString outcome="" READONLY)
+
+    // As a provider of what the wallet asks for (tor.manage, zcash.node.configure): the latest
+    // delivery, { n, intent, params, requester } (n counts them), and what the next one is
+    // answered: "" ok, `hold` nothing at all, else an error code.
+    PROP(QString deliveredJson="" READONLY)
+    SLOT(void answerWith(QString error))
+}
