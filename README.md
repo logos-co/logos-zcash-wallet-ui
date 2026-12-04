@@ -87,12 +87,32 @@ names `zcash_wallet_ui` refuses it as `not authorized`.
 Passwords, phrases and keys cross the `.rep` only as SLOT arguments and return values, never
 as PROPs. CI checks that.
 
+## Intents
+
+The app provides `zcash.wallet.unlock`, an app's request to open a named wallet, and
+`zcash.accounts.manage`, a hand-off where arriving is the request (Settings shows if a wallet is
+open). Through `intents_module` the backend takes both (`deliver()`): manage is answered on
+arrival; unlock with a wallet already open at once (`ok` if it is the one asked for), otherwise
+it waits on screen in the open sheet and is answered when the open sent for it settles, or
+`cancelled` when the sheet closes without one, or when a newer unlock replaces it on screen. An
+unlock for the wallet whose open is already running is answered by that open, and one whose open
+is running is not replaced. A request naming no wallet is a `bad_request`; one still on screen
+when `intents_module` gives up on it (10 minutes) leaves the screen unanswered. Both are answered
+only through `intents_module`: an app asking on Basecamp's QML intent path gets no answer, and
+its request times out.
+
+It asks for `zcash.node.configure` (Open Zcash Zebra Node…) and `tor.manage` (Manage Tor…) on
+the QML path still: the Zcash Zebra Node and Tor apps that users run answer only there.
+
 ## Testing
 
 ```bash
-nix run .#ui-tests      # tests/*.mjs in Basecamp's standalone mode
+nix run .#ui-tests      # tests/*.mjs in Basecamp's standalone mode, beside tests/fixtures/intent-probe,
+                        # an app whose backend asks for this app's intents
+nix build .#checks.<system>.intent-provider   # the backend module takes deliveries and provides both
+nix build .#checks.<system>.unlock-book       # zcash.wallet.unlock's bookkeeping, without Qt
 qml -I <qt>/lib/qt-6/qml -I ../logos-design-system/src/qml ci/states.qml   # the view against a fake
-                        # backend: first run, chain source and the Settings lock
+                        # backend: first run, chain source, the Settings lock and intents
 ```
 
 The runners hand Basecamp the wallet backend's own dependencies (`zcash_wallet_core_module`,

@@ -21,14 +21,23 @@ Item {
     QtObject {
         id: d
         objectName: "zcashWalletInternals"
+        // A wallet another app asked us to open, through intents_module: the backend holds the
+        // request and answers it when the open job settles.
+        readonly property string backendUnlock: root.ready ? (root.backend.unlockWallet || "") : ""
+        readonly property bool unlockPending: backendUnlock !== ""
         // The wallet backend records the caller, which is this app's backend.
         readonly property bool ownSend: root.send.requester === "zcash_wallet_ui_backend"
+
+        onBackendUnlockChanged: {
+            if (d.backendUnlock !== "") root.showUnlock(d.backendUnlock, root.backend.unlockRequest)
+            else { root.unlockOpenSent = false; root.backendUnlockRequest = "" }
+        }
     }
 
-    // A wallet another app asked us to open, answered when the open job settles.
-    property string unlockRequestId: ""
-    property string unlockWallet: ""
+    // Open was pressed for the wallet asked for: the backend answers once that open settles.
     property bool unlockOpenSent: false
+    // The request the sheet shows, handed back when it closes unanswered.
+    property string backendUnlockRequest: ""
     // A revealed secret: shown once on Settings, dropped when leaving it.
     property string shownSecret: ""
     property string secretKind: ""
@@ -44,24 +53,24 @@ Item {
         function onViewModuleReadyChanged(moduleName, isReady) {
             if (moduleName === "zcash_wallet_ui") root.ready = isReady && root.backend !== null
         }
-        function onIntentRequested(requestId, intent, params, requesterName) {
-            if (intent === "zcash.accounts.manage") {
-                if (root.walletOpen) root.selectTab(4)  // Settings holds management once open
-                logos.respond(requestId, true, ({}), "")
-                return
-            }
-            if (intent !== "zcash.wallet.unlock") return
-            var w = params && params.wallet ? String(params.wallet) : ""
-            if (w === "") { logos.respond(requestId, false, ({}), "bad_request"); return }
-            if (root.walletOpen && root.status.name === w) { logos.respond(requestId, true, ({}), ""); return }
-            if (root.walletOpen) { logos.respond(requestId, false, ({}), "another wallet is already open"); return }
-            if (root.unlockRequestId !== "") logos.respond(root.unlockRequestId, false, ({}), "superseded")
-            root.unlockRequestId = requestId
-            root.unlockWallet = w
-            root.unlockOpenSent = false
-            openNameField.text = w
-            if (!root.nodeSetupNeeded) openWalletSheet.open()
-        }
+    }
+    // zcash.wallet.unlock and zcash.accounts.manage, delivered through intents_module to the backend.
+    Connections {
+        target: root.ready ? root.backend : null
+        function onUnlockRequested(wallet, request) { root.showUnlock(wallet, request) }
+        function onAccountsManageRequested() { if (root.walletOpen) root.selectTab(4) }  // Settings holds management once open
+    }
+    function showUnlock(wallet, request) {
+        root.backendUnlockRequest = request
+        root.unlockOpenSent = false
+        openNameField.text = wallet
+        if (!root.nodeSetupNeeded && !root.walletOpen) openWalletSheet.open()
+    }
+    // Hands the request on screen back to the backend unanswered; it answers cancelled.
+    function dismissUnlock() {
+        if (root.backendUnlockRequest !== "") backend.dismissUnlock(root.backendUnlockRequest)
+        root.backendUnlockRequest = ""
+        root.unlockOpenSent = false
     }
     // Home and the header follow your node while the wallet reads from it.
     Timer {
@@ -159,7 +168,7 @@ Item {
     readonly property string torUseNetwork: (torUseInfo && torUseInfo.network) || activeNetwork
     onNodeSetupNeededChanged: {
         // An unlock another app asked for waits for Node.
-        if (!root.nodeSetupNeeded && root.unlockRequestId !== "" && !root.walletOpen) openWalletSheet.open()
+        if (!root.nodeSetupNeeded && d.unlockPending && !root.walletOpen) openWalletSheet.open()
     }
     // The Node sheet's words, shared with the Bitcoin and Monero wallets.
     readonly property string torUseIntro: "Your own node is the most private. Public sources are run by other people."
@@ -363,20 +372,11 @@ Item {
     }
     onReadyChanged: root.primeJobs()
 
-    // An unlock another app asked for, or a created wallet, is answered here once its job settles.
+    // A created or restored wallet is reported here once its job settles.
     onLastJobChanged: {
         root.primeJobs()
         if (!lastJob.jobId || lastJob.jobId === root.handledJobId) return
         root.handledJobId = lastJob.jobId
-        if (lastJob.kind === "open" && root.unlockRequestId !== "" && root.unlockOpenSent) {
-            const opened = lastJob.state === "done"
-            const mine = opened && lastJob.name === root.unlockWallet
-            const err = !opened ? (lastJob.error || "open failed") : (mine ? "" : "a different wallet was opened")
-            logos.respond(root.unlockRequestId, mine, ({}), err)
-            root.unlockRequestId = ""
-            root.unlockWallet = ""
-            root.unlockOpenSent = false
-        }
         if (lastJob.state !== "done") return
         if (lastJob.kind === "create" || lastJob.kind === "restore") {
             const created = lastJob.kind === "create"
@@ -3075,15 +3075,11 @@ Item {
         onClosed: {
             openPw.text = ""
             // The user walked away from an unlock another app asked for.
-            if (root.unlockRequestId !== "" && !root.unlockOpenSent) {
-                logos.respond(root.unlockRequestId, false, ({}), "cancelled")
-                root.unlockRequestId = ""
-                root.unlockWallet = ""
-            }
+            if (d.unlockPending && !root.unlockOpenSent) root.dismissUnlock()
         }
         contentItem: ColumnLayout {
             spacing: Theme.spacing.small
-            LogosText { visible: root.unlockRequestId !== ""; wrapMode: Text.Wrap; Layout.fillWidth: true
+            LogosText { objectName: "unlockAskedLine"; visible: d.unlockPending; wrapMode: Text.Wrap; Layout.fillWidth: true
                         text: "Another app asked to unlock this wallet." }
             LogosTextField { id: openNameField; objectName: "openNameField"; placeholderText: "Wallet name"; Layout.fillWidth: true }
             LogosTextField {
@@ -3102,7 +3098,7 @@ Item {
                 variant: LogosButton.Variant.Primary
                 enabled: root.ready && !root.busy && openNameField.text !== "" && openPw.text !== ""
                 onClicked: {
-                    root.unlockOpenSent = root.unlockRequestId !== "" && openNameField.text === root.unlockWallet
+                    root.unlockOpenSent = d.unlockPending && openNameField.text === d.backendUnlock
                     backend.openWallet(openNameField.text, openPw.text)
                     openPw.text = ""
                     openWalletSheet.close()

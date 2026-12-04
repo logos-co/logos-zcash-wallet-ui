@@ -10,6 +10,11 @@ class ZcashWalletUi
     PROP(QString pendingJobKind="" READONLY)
     // { jobId, kind, state, error, name } of the last settled job; answers zcash.wallet.unlock.
     PROP(QString lastJobJson="" READONLY)
+    // The wallet another app asked to unlock through intents_module, "" when none waits. The
+    // backend answers it: once the open the view sends for it settles, or on dismissUnlock().
+    PROP(QString unlockWallet="" READONLY)
+    // That request's id, which the view hands back to dismissUnlock().
+    PROP(QString unlockRequest="" READONLY)
     // wallet_status(): { open, name?, network?, birthdayHeight? }
     PROP(QString statusJson="{}" READONLY)
     // sync_status().sync: { state, tip, birthday, fullyScanned, blocksScanned, lastError, ... }
@@ -55,6 +60,15 @@ class ZcashWalletUi
     // refresh() keeps lastError; clearAndRefresh() is the user-initiated one.
     SLOT(void refresh())
     SLOT(void clearAndRefresh())
+
+    // ---- intents delivered through intents_module ----
+    // zcash.wallet.unlock arrived and waits in unlockWallet; the view shows the open sheet.
+    SIGNAL(unlockRequested(QString wallet, QString request))
+    // zcash.accounts.manage arrived, already answered: the view shows where wallets are managed.
+    SIGNAL(accountsManageRequested())
+    // The person closed the open sheet showing `request` without opening the wallet asked for:
+    // answered cancelled. A request the sheet no longer shows is left waiting.
+    SLOT(void dismissUnlock(QString request))
 
     // ---- wallet management: the only SLOTs that take or return a secret ----
     SLOT(void setActiveNetwork(QString network))

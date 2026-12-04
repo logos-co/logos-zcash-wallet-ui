@@ -12,6 +12,7 @@
 
 #include "rep_zcash_wallet_ui_source.h"
 #include "logos_module_context.h"
+#include "unlock_book.h"
 
 // The Zcash wallet's C++ half: every zcash_wallet_backend call is made here; the QML renders.
 // It runs as the core module zcash_wallet_ui_backend.
@@ -23,6 +24,13 @@ class ZcashWalletUiBackend : public ZcashWalletUiSimpleSource,
 public:
     void refresh() override;
     void clearAndRefresh() override;
+    void dismissUnlock(QString request) override;
+
+    /// intents_module's delivery, through the generated glue, which takes it from
+    /// intents_module only. zcash.accounts.manage is answered on arrival;
+    /// zcash.wallet.unlock once the open the person sends for it settles.
+    QString deliver(const QString &dispatch, const QString &intent, const QString &paramsJson,
+                    const QString &requester);
 
     void setActiveNetwork(QString network) override;
     void openWallet(QString name, QString password) override;
@@ -102,6 +110,9 @@ private:
     void pollMigrationJob();
     void dropPlan();
     QString qrModulesJson(const QString &text) const;
+    void takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester);
+    void answerUnlocks(const UnlockBook::Answers &answers);
+    void respondIntent(const QString &dispatch, bool ok, const QString &error);
 
     QTimer m_readPoll;
     QTimer m_jobPoll;
@@ -127,4 +138,8 @@ private:
     QElapsedTimer m_localNodeReadAge;
     // The backend answered tor_use with unknown_method: it predates the setting.
     bool m_torUseUnknown = false;
+    // The zcash.wallet.unlock deliveries: the one on screen (unlockWallet, unlockRequest), and
+    // those waiting on an open. m_unlockExpiry drops the one on screen at intents_module's deadline.
+    UnlockBook m_unlocks;
+    QTimer m_unlockExpiry;
 };

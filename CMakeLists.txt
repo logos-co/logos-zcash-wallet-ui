@@ -16,6 +16,8 @@ logos_module(
     SOURCES
         src/zcash_wallet_ui_backend.h
         src/zcash_wallet_ui_backend.cpp
+        src/unlock_book.h
+        src/unlock_book.cpp
         src/qrcodegen.hpp
         src/qrcodegen.cpp
     INCLUDE_DIRS
