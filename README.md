@@ -1,7 +1,10 @@
 # logos-zcash-wallet-ui
 
 `zcash_wallet_ui`: the Zcash wallet app for Logos Basecamp, built on the Logos Design System.
-It talks only to `zcash_wallet_backend`.
+It talks only to `zcash_wallet_backend`. Its C++ half runs as the core module
+`zcash_wallet_ui_backend` (`"backend": "module"`), which only this app's view may call.
+`zcash_wallet_backend` takes that backend as its custodian and approver; a release that still
+names `zcash_wallet_ui` refuses it as `not authorized`.
 
 - **Home:** the shielded balance (Ironwood and Sapling), transparent funds per address with a
   Shield action each, and Orchard funds that need moving to Ironwood. A transparent coin worth
@@ -83,6 +86,38 @@ It talks only to `zcash_wallet_backend`.
 
 Passwords, phrases and keys cross the `.rep` only as SLOT arguments and return values, never
 as PROPs. CI checks that.
+
+## Intents
+
+The app provides `zcash.wallet.unlock`, an app's request to open a named wallet, and
+`zcash.accounts.manage`, a hand-off where arriving is the request (Settings shows if a wallet is
+open). Through `intents_module` the backend takes both (`deliver()`): manage is answered on
+arrival; unlock with a wallet already open at once (`ok` if it is the one asked for), otherwise
+it waits on screen in the open sheet and is answered when the open sent for it settles, or
+`cancelled` when the sheet closes without one, or when a newer unlock replaces it on screen. An
+unlock for the wallet whose open is already running is answered by that open, and one whose open
+is running is not replaced. A request naming no wallet is a `bad_request`; one still on screen
+when `intents_module` gives up on it (10 minutes) leaves the screen unanswered. Both are answered
+only through `intents_module`: an app asking on Basecamp's QML intent path gets no answer, and
+its request times out.
+
+It asks for `zcash.node.configure` (Open Zcash Zebra Node…) and `tor.manage` (Manage Tor…) on
+the QML path still: the Zcash Zebra Node and Tor apps that users run answer only there.
+
+## Testing
+
+```bash
+nix run .#ui-tests      # tests/*.mjs in Basecamp's standalone mode, beside tests/fixtures/intent-probe,
+                        # an app whose backend asks for this app's intents
+nix build .#checks.<system>.intent-provider   # the backend module takes deliveries and provides both
+nix build .#checks.<system>.unlock-book       # zcash.wallet.unlock's bookkeeping, without Qt
+qml -I <qt>/lib/qt-6/qml -I ../logos-design-system/src/qml ci/states.qml   # the view against a fake
+                        # backend: first run, chain source, intents, and every screen at a phone's width
+```
+
+The runners hand Basecamp the wallet backend's own dependencies (`zcash_wallet_core_module`,
+`zcash_node_module`, `tor_module`): the backend's flake publishes no `config`, so the builder
+does not find them, and Basecamp would block the app as not installed.
 
 `src/qrcodegen.*` is Project Nayuki's QR Code generator (MIT License; notice in the files).
 

@@ -1,5 +1,7 @@
 #include "zcash_wallet_ui_backend.h"
 
+#include <QDateTime>
+#include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -33,6 +35,8 @@ constexpr int kHealthPollMs = 30000;
 constexpr int kMigrationPollMs = 30000;
 // A local_node() read lost for this long no longer holds up the next.
 constexpr int kLocalNodeReadMs = 10000;
+const QString kIntentsModule = QStringLiteral("intents_module");
+constexpr int kIntentsCallMs = 10000;
 
 // Zatoshis arrive as JSON integers today; accept decimal strings too.
 qint64 zat(const QJsonValue &v) { return v.isString() ? v.toString().toLongLong() : v.toInteger(); }
@@ -205,6 +209,13 @@ void ZcashWalletUiBackend::onContextReady() {
         syncHistoryToHeight();
     });
     QObject::connect(&m_jobPoll, &QTimer::timeout, [this] { pollJob(); });
+    // intents_module has given up on the unlock on screen: nobody waits for its answer any more.
+    m_unlockExpiry.setSingleShot(true);
+    QObject::connect(&m_unlockExpiry, &QTimer::timeout, [this] {
+        if (!m_unlocks.expire(QDateTime::currentMSecsSinceEpoch())) return;
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock dropped: intents_module gave up on it";
+        answerUnlocks({});
+    });
     QObject::connect(&m_sendPoll, &QTimer::timeout, [this] { pollSend(); });
     QObject::connect(&m_migrationJobPoll, &QTimer::timeout, [this] { pollMigrationJob(); });
     // Subscribe, then reconcile. Never call out from an event callback: it runs on the IPC
@@ -463,6 +474,9 @@ void ZcashWalletUiBackend::pollJob() {
     const QJsonObject last{{"jobId", id}, {"kind", kind}, {"state", state}, {"error", error},
                            {"name", name.isEmpty() ? m_pendingName : name}};
     if (state != "done") say(kind + ": " + (error.isEmpty() ? state : error));
+    // The unlock requests waiting on this open hear how it went.
+    answerUnlocks(m_unlocks.jobSettled(id.toStdString(), state == "done" && kind == "open",
+                                       last.value("name").toString().toStdString(), state.toStdString()));
     m_pendingName.clear();
     setPendingJobId({});
     setPendingJobKind({});
@@ -474,8 +488,15 @@ void ZcashWalletUiBackend::pollJob() {
 
 void ZcashWalletUiBackend::openWallet(QString name, QString password) {
     setLastError({});
-    if (busy()) { say("open: another wallet job is still running"); return; }
+    if (busy()) {
+        say("open: another wallet job is still running");
+        answerUnlocks(m_unlocks.openSent(name.toStdString(), {}, "another wallet job is still running"));
+        return;
+    }
     track(modules().zcash_wallet_backend.open_wallet(name, password), "open", name);
+    // The open sent for the wallet another app asked to unlock answers it once it settles.
+    answerUnlocks(m_unlocks.openSent(name.toStdString(), busy() ? pendingJobId().toStdString() : std::string(),
+                                     "the open was refused"));
 }
 
 void ZcashWalletUiBackend::createWallet(QString name, QString password) {
@@ -952,4 +973,76 @@ void ZcashWalletUiBackend::refreshLocalNode() {
             setLocalNodeJson(compact(o));
         });
     });
+}
+
+// ---- intents delivered through intents_module ------------------------------------------------
+// The only path: the view no longer answers on Basecamp's QML intent path.
+
+QString ZcashWalletUiBackend::deliver(const QString &dispatch, const QString &intent,
+                                      const QString &paramsJson, const QString &requester) {
+    if (intent == QLatin1String("zcash.accounts.manage")) {
+        // A hand-off: arriving is the request, and Basecamp has brought the app forward.
+        qInfo().noquote() << "zcash_wallet_ui: zcash.accounts.manage for" << requester;
+        QTimer::singleShot(0, this, [this, dispatch] {
+            respondIntent(dispatch, true, {});
+            emit accountsManageRequested();
+        });
+        return QStringLiteral("{\"ok\":true}");
+    }
+    if (intent == QLatin1String("zcash.wallet.unlock")) {
+        const QString wallet = parse(paramsJson).value("wallet").toString();
+        // Taken at once; the wallet backend is asked after this call returns.
+        QTimer::singleShot(0, this, [this, dispatch, wallet, requester] { takeUnlock(dispatch, wallet, requester); });
+        return QStringLiteral("{\"ok\":true}");
+    }
+    return QStringLiteral("{\"ok\":false}");
+}
+
+// A wallet already open answers at once; otherwise the request waits for the person.
+void ZcashWalletUiBackend::takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester) {
+    if (wallet.isEmpty()) {
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "names no wallet";
+        respondIntent(dispatch, false, QStringLiteral("bad_request"));
+        return;
+    }
+    loadStatus();
+    const QString open = walletOpen() ? parse(statusJson()).value("name").toString() : QString();
+    // An open running now for the same wallet answers this request too.
+    const bool opening = busy() && pendingJobKind() == QLatin1String("open");
+    answerUnlocks(m_unlocks.take(dispatch.toStdString(), wallet.toStdString(), open.toStdString(),
+                                 opening ? pendingJobId().toStdString() : std::string(),
+                                 opening ? m_pendingName.toStdString() : std::string(),
+                                 QDateTime::currentMSecsSinceEpoch()));
+    if (m_unlocks.shownDispatch() == dispatch.toStdString()) {
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "is on screen";
+        emit unlockRequested(wallet, dispatch);
+    } else if (opening && m_pendingName == wallet) {
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "waits on the open in flight";
+    }
+}
+
+// The open sheet closed with no open sent for the wallet asked for.
+void ZcashWalletUiBackend::dismissUnlock(QString request) {
+    answerUnlocks(m_unlocks.dismiss(request.toStdString()));
+}
+
+// Sends each answer, then shows what waits on screen, and when intents_module gives up on it.
+void ZcashWalletUiBackend::answerUnlocks(const UnlockBook::Answers &answers) {
+    for (const auto &a : answers) {
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock answered"
+                          << (a.ok ? QStringLiteral("ok") : QString::fromStdString(a.error))
+                          << "(" + QString::fromStdString(a.why) + ")";
+        respondIntent(QString::fromStdString(a.dispatch), a.ok, QString::fromStdString(a.error));
+    }
+    setUnlockWallet(QString::fromStdString(m_unlocks.shownWallet()));
+    setUnlockRequest(QString::fromStdString(m_unlocks.shownDispatch()));
+    const qint64 due = m_unlocks.shownDeadline();
+    if (due == 0) { m_unlockExpiry.stop(); return; }
+    m_unlockExpiry.start(int(qMax<qint64>(0, due - QDateTime::currentMSecsSinceEpoch())));
+}
+
+void ZcashWalletUiBackend::respondIntent(const QString &dispatch, bool ok, const QString &error) {
+    if (dispatch.isEmpty() || !isContextReady()) return;
+    modules().bind_intents(kIntentsModule).respondAsync(dispatch, ok, QStringLiteral("{}"), ok ? QString() : error,
+                                                        [](QString) {}, Timeout(kIntentsCallMs));
 }

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 
 // Drives the view through the first-run choice, where the chain comes from and Use Tor for, against
 // a fake backend. Prints STATES-OK, or STATES-FAIL with the cases that disagree.
@@ -9,14 +10,11 @@ Item {
     // The host injects `logos`; the view finds this one by name up its context chain.
     property QtObject logos: QtObject {
         signal viewModuleReadyChanged(string moduleName, bool isReady)
-        signal intentRequested(string requestId, string intent, var params, string requesterName)
-        property var responses: []
         property var requests: []
         property var lastCallback: null
         function module(name) { return fake }
         function isViewModuleReady(name) { return true }
         function request(intent, params, cb) { requests = requests.concat([{ intent: intent, params: params }]); lastCallback = cb }
-        function respond(id, ok, result, error) { responses = responses.concat([[id, ok, error]]) }
         function watch(reply, ok, err) { ok(reply) }
     }
 
@@ -48,6 +46,16 @@ Item {
         property string migrationJobKind: ""
         property string migrationError: ""
         property string torUseJson: ""
+        // An unlock delivered through intents_module, which the backend holds and answers.
+        property string unlockWallet: ""
+        property string unlockRequest: ""
+        signal unlockRequested(string wallet, string request)
+        signal accountsManageRequested()
+        // Answers the request named, as the backend does; one it no longer holds stays as it is.
+        function dismissUnlock(request) {
+            note("dismissUnlock", [request])
+            if (request === unlockRequest) { unlockWallet = ""; unlockRequest = "" }
+        }
         // What setTorUse answers: "" or the refusal.
         property string torUseRefusal: ""
         property var calls: []
@@ -123,6 +131,8 @@ Item {
     ] })
 
     property var bad: []
+    // The review sheet's footer height in each phase it is driven through.
+    property var footers: []
     function expect(name, got, want) {
         if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(name + ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want))
     }
@@ -157,6 +167,76 @@ Item {
     function visCount(name) { return findAll(view.item, name, 0, []).filter(function (o) { return o.visible }).length }
     function setText(name, text) { var o = vis(name); if (o) o.text = text; else bad.push("no " + name + " to type into") }
     function yOf(name) { var o = vis(name); return o ? Math.round(o.mapToItem(null, 0, 0).y) : -1 }
+
+    // The outermost visible items under `item` whose right edge passes `limit`'s, or the right edge of
+    // the bordered box they sit in. A sideways scroller's content is its own.
+    function pastEdge(item, limit) {
+        var out = []
+        function name(it) { return (it.objectName ? it.objectName + " " : "") + String(it).replace(/\(0x.*$/, "").replace(/_QMLTYPE_\d+/, "") }
+        function walk(it, right, box) {
+            if (!it || !it.visible || it.width <= 0 || it.opacity === 0) return
+            // An empty plain Item draws nothing; a list keeps one of those.
+            if (String(it).indexOf("QQuickItem(") === 0 && it.children.length === 0) return
+            var r = it.mapToItem(limit, 0, 0).x + it.width
+            if (r > right + 1) {
+                var chain = [], p = it.parent
+                for (var k = 0; p && k < 3; k++, p = p.parent) chain.push(name(p))
+                out.push(name(it) + " to " + Math.round(r) + " past " + box + " at " + Math.round(right) + " in " + chain.join(" < "))
+                return
+            }
+            if (it.contentWidth !== undefined && it.flickableDirection !== undefined && it.contentWidth > it.width + 1) return
+            // A tab bar places its own tabs: Basecamp 0.4.0's shares its width out among them, later ones scroll.
+            if (String(it).indexOf("LogosTabBar") === 0) return
+            var bordered = it.border !== undefined && it.border.width > 0
+            for (var i = 0; i < it.children.length; i++) walk(it.children[i], bordered ? r : right, bordered ? name(it) : box)
+        }
+        walk(item, limit.width, "the view")
+        return out
+    }
+    // A wallet open with something on every tab: balances, a transparent address to shield, Orchard
+    // to migrate, a migration under way, history with a migration, and a receive address.
+    function seedWallet() {
+        var t = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU", u = "u1" + "kq9hz0ppqzcmlx4c2vsr5ttq0cw9n3lfg0w8cnmfmtjh7tyx2mnvvnpv5h4s5gz6zclnpjmm4ztd3u8l9q2nr0rj6vufrv3q"
+        var txid = "9f2c41b7a85e0d6c3f1b2a4e6d8c0b9a7f5e3d1c2b4a6f8e0d2c4b6a8f0e2d4c"
+        fake.serversJson = scene.servers
+        fake.torUseJson = scene.torUse("all", true, false)
+        fake.statusJson = JSON.stringify({ open: true, name: "travel-wallet-for-the-long-summer-trip", network: "mainnet", birthdayHeight: 2726400 })
+        fake.syncJson = JSON.stringify({ state: "syncing", tip: 3100000, birthday: 2726400, fullyScanned: 3050000, blocksLeft: 50000, etaSecs: 1800 })
+        fake.balancesJson = JSON.stringify({ ready: true, chainTip: 3100000, shieldingThreshold: 100000,
+            spendPool: { spendable: 1234560000, total: 1244560000, pending: 10000000, spendableZec: "12.3456", totalZec: "12.4456", pendingZec: "0.1" },
+            pools: { transparent: { spendable: 250003000, total: 250003000, uneconomic: 3000, totalZec: "2.50003", spendableZec: "2.50003", pendingZec: "0", uneconomicZec: "0.00003" } },
+            transparentAddresses: [ { address: t, spendable: 250000000, total: 250000000, totalZec: "2.5", uneconomic: 0 },
+                                    { address: t.replace("Rv4", "Kz5"), spendable: 3000, total: 3000, totalZec: "0.00003", uneconomic: 3000, uneconomicZec: "0.00003" } ],
+            orchardToMigrate: { spendable: 500000000, total: 500000000, spendableZec: "5", totalZec: "5" } })
+        fake.migrationJson = JSON.stringify({ status: "complete", id: "run0", migratable: 500000000, migrated: 500000000, migratedZec: "5", transactions: 12 })
+        fake.receiveJson = JSON.stringify({ unified: u, transparent: t })
+        var bits = ""; for (var i = 0; i < 53 * 53; i++) bits += (i % 3 === 0) ? "1" : "0"
+        fake.shieldedQrJson = JSON.stringify({ size: 53, bits: bits })
+        fake.transparentQrJson = fake.shieldedQrJson
+        fake.historyJson = JSON.stringify({ page: 0, pageSize: 25, rows: [
+            { kind: "sent", txid: txid, height: 3049990, time: 1764720000, deltaZec: "-1.5001", fee: 10000, feeZec: "0.0001",
+              sentToOthers: 150000000, sentToOthersZec: "1.5", sentToSelf: 20000000, sentToSelfZec: "0.2", pools: ["sapling", "orchard"],
+              amountMadePublic: 150000000, amountMadePublicZec: "1.5",
+              to: [{ address: u, pool: "orchard", amountZec: "1.5" }], memos: ["Thanks for the coffee and the long chat about Zcash"] },
+            { kind: "migration", txid: "a1" + txid.slice(2), height: 3049900, time: 1764710000, deltaZec: "0", amountMadePublic: 100000000, pending: true, expiryHeight: 3050100 },
+            { kind: "shielded", txid: "d4" + txid.slice(2), height: 3048000, time: 1764500000, deltaZec: "-0.0001", shielded: 250000000,
+              shieldedZec: "2.5", fee: 10000, feeZec: "0.0001", pools: ["transparent", "orchard"] } ] })
+    }
+    // What a narrowed view checks on each screen and in each dialog.
+    function narrowCheck(what) {
+        var past = scene.pastEdge(view.item, view.item)
+        if (past.length) bad.push(what + " at " + view.item.width + " px: " + past.join(", "))
+    }
+    function dialogCheck(name, wantSheet) {
+        var d = find(name)
+        if (!d) { bad.push("no " + name); return }
+        expect(name + (wantSheet ? " is a sheet at " : " is not a sheet at ") + view.item.width + " px", [d.visible, d.sheet], [true, wantSheet])
+        var past = scene.pastEdge(d.contentItem.parent, view.item)
+        if (past.length) bad.push(name + " at " + view.item.width + " px: " + past.join(", "))
+        d.close()
+    }
+    readonly property var dialogNames: ["openWalletSheet", "createWalletSheet", "restoreWalletSheet", "networkSheet", "changePasswordSheet",
+                                        "revealSeedSheet", "exportViewingKeySheet", "cancelMigrationSheet", "mixedPoolsSheet", "approveSheet"]
 
     property var steps: [
         function (v) {
@@ -490,9 +570,10 @@ Item {
             expect("...public turns the local node off", fake.last("setLocalNode"), ["setLocalNode", false])
             fake.serversJson = scene.servers
             v.closeSheets()
-            // Another app asks to unlock a wallet before the choice is made.
+            // Another app asks to unlock a wallet before the choice is made: the backend holds it.
             fake.torUseJson = scene.torUse("identifying", false, false)
-            logos.intentRequested("r1", "zcash.wallet.unlock", { wallet: "w" }, "other_app")
+            fake.unlockWallet = "w"; fake.unlockRequest = "dw"
+            fake.unlockRequested("w", "dw")
         },
         function (v) {
             expect("an unlock waits for the choice", shown("openWalletSheet"), false)
@@ -502,6 +583,86 @@ Item {
         function (v) {
             expect("...then its sheet opens", shown("openWalletSheet"), true)
             expect("...for that wallet", prop("openNameField", "text"), "w")
+            // A newer ask: the backend answers the one on screen and holds the new one.
+            fake.unlockWallet = "v"; fake.unlockRequest = "dv"
+            fake.unlockRequested("v", "dv")
+        },
+        function (v) {
+            expect("a newer unlock takes the sheet", [shown("openWalletSheet"), prop("openNameField", "text")], [true, "v"])
+            expect("...saying another app asked", shown("unlockAskedLine"), true)
+            v.closeSheets()
+        },
+        function (v) {},
+        function (v) {
+            expect("closed: the backend is told which request it showed, and answers it", fake.last("dismissUnlock"), ["dismissUnlock", "dv"])
+            expect("...the view forgets it", prop("zcashWalletInternals", "unlockPending"), false)
+            fake.unlockWallet = "w"; fake.unlockRequest = "dw"
+            fake.unlockRequested("w", "dw")
+        },
+        function (v) {
+            expect("asked again: its sheet opens", [shown("openWalletSheet"), prop("openNameField", "text")], [true, "w"])
+            setText("openPasswordField", "pw")
+            click("openButton")
+            expect("Open sends the open for that wallet", fake.last("openWallet"), ["openWallet", "w"])
+        },
+        function (v) {},
+        function (v) {
+            expect("...and leaves the answer to the backend", fake.count("dismissUnlock"), 1)
+            // The backend answered once the open settled.
+            fake.unlockWallet = ""; fake.unlockRequest = ""
+        },
+        function (v) {
+            expect("answered: the view forgets it", [prop("zcashWalletInternals", "unlockPending"), v.unlockOpenSent, v.backendUnlockRequest], [false, false, ""])
+            fake.statusJson = JSON.stringify({ open: true, name: "w", network: "mainnet" })
+        },
+        function (v) {
+            v.selectTab(0)
+            fake.accountsManageRequested()
+            expect("zcash.accounts.manage through intents_module shows Settings", v.page, 4)
+            fake.statusJson = "{}"
+        },
+        // ---- a send the app prepared: its backend asked the wallet backend for it ----
+        function (v) {
+            fake.statusJson = JSON.stringify({ open: true, name: "w", network: "mainnet" })
+            v.lastRequest = { to: "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU", amount: "1", memo: "" }
+            fake.sendRequestId = "own1"
+            fake.sendStatusJson = JSON.stringify({ state: "preparing", requester: "zcash_wallet_ui_backend" })
+        },
+        function (v) {
+            expect("a send the app's backend asked for is the app's own: no Requested by",
+                   [findAll(view.item, "sendRequestedBy", 0, []).length > 0, shownAny("sendRequestedBy")], [true, false])
+            fake.sendStatusJson = JSON.stringify({ state: "failed", requester: "zcash_wallet_ui_backend",
+                                                   error: "needs_mixed_pools: no single pool holds enough" })
+        },
+        function (v) {
+            expect("...and needing two pools, it asks whether to pay from both", shown("mixedPoolsSheet"), true)
+            v.closeSheets()
+            fake.sendRequestId = ""; fake.sendStatusJson = "{}"; fake.statusJson = "{}"
+            v.lastRequest = null
+        },
+        // ---- the review sheet keeps its footer, and so its height and place, in every phase ----
+        function (v) {
+            fake.statusJson = JSON.stringify({ open: true, name: "w", network: "mainnet" })
+            v.lastRequest = { to: "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU", amount: "1", memo: "" }
+            fake.sendRequestId = "steady1"
+            fake.sendStatusJson = JSON.stringify({ state: "preparing", requester: "zcash_wallet_ui_backend" })
+        },
+        function (v) {
+            scene.footers = [find("reviewSheet").footerItem.height]
+            fake.sendStatusJson = JSON.stringify({ state: "signing", requester: "zcash_wallet_ui_backend" })
+        },
+        function (v) {
+            scene.footers = scene.footers.concat([find("reviewSheet").footerItem.height])
+            fake.sendStatusJson = JSON.stringify({ state: "failed", requester: "zcash_wallet_ui_backend",
+                                                   error: "needs_mixed_pools: no single pool holds enough" })
+        },
+        function (v) {
+            var h = scene.footers.concat([find("reviewSheet").footerItem.height])
+            expect("the review sheet's footer keeps its height preparing, signing and asking about pools",
+                   [h[0] > 0, h[1] === h[0], h[2] === h[0]], [true, true, true])
+            v.closeSheets()
+            fake.sendRequestId = ""; fake.sendStatusJson = "{}"; fake.statusJson = "{}"
+            v.lastRequest = null
         },
         function (v) {
             // A short window: the Node sheet scrolls, and its bar must leave the pane's right edge clear.
@@ -516,7 +677,80 @@ Item {
                    line ? Math.round(line.mapToItem(sv, line.width, 0).x) <= sv.width - sv.effectiveScrollBarWidth : "<no chainNetworkLine>", true)
             v.closeSheets()
             scene.height = 900
-        }
+        },
+        // ---- a phone's width: what the view gets in a 390 px window beside Basecamp's sidebar ----
+        function (v) {
+            fake.statusJson = "{}"
+            fake.walletsJson = JSON.stringify([{ name: "travel-wallet-for-the-long-summer-trip", network: "mainnet", birthdayHeight: 3012345 }])
+            fake.torUseJson = scene.torUse("identifying", false, false)
+            fake.lastError = "open: the wallet core could not read the wallet database at /home/user/.local/share/Logos/module_data/zcash_wallet_core_module/w.sqlite"
+            // The built-in Tor joining: the servers' badge says so, its longest words.
+            fake.serverHealthJson = JSON.stringify({ overall: "offline", pending: false, servers: [], tor: { state: "connecting", progress: 45 } })
+            scene.width = 290
+        },
+        function (v) {},
+        function (v) { scene.narrowCheck("the Wallets screen, Node not set up, an error") ; fake.lastError = ""; v.torUseAnswered = true },
+        function (v) {},
+        function (v) {
+            scene.narrowCheck("the Wallets screen")
+            scene.dialogNames.slice(0, 4).forEach(function (n) { find(n).open() })
+        },
+        function (v) {},
+        function (v) { ["openWalletSheet", "createWalletSheet", "restoreWalletSheet", "networkSheet"].forEach(function (n) { scene.dialogCheck(n, true) }) },
+        function (v) { scene.Overlay.overlay.width = 360; vis("networkPicker").popup.open() },
+        function (v) {},
+        function (v) {
+            var p = vis("networkPicker")
+            expect("in a phone-wide window the network picker is a sheet", [p.popup.visible, p.sheet], [true, true])
+            p.popup.close()
+            scene.Overlay.overlay.width = scene.width
+            scene.seedWallet()
+        },
+        function (v) { v.selectTab(0) },
+        function (v) {},
+        function (v) { scene.narrowCheck("Home"); v.selectTab(1); vis("sendRecipientField").text = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU" },
+        function (v) {},
+        function (v) { scene.narrowCheck("Send"); v.selectTab(2) },
+        function (v) {},
+        function (v) { scene.narrowCheck("Receive, shielded"); find("receiveTabs").currentIndex = 1 },
+        function (v) {},
+        function (v) { scene.narrowCheck("Receive, transparent"); v.selectTab(3); v.migrationGroupOpen = true; v.openTx = "9f2c41b7a85e0d6c3f1b2a4e6d8c0b9a7f5e3d1c2b4a6f8e0d2c4b6a8f0e2d4c" },
+        function (v) {},
+        function (v) { scene.narrowCheck("Activity"); v.selectTab(4); v.secretKind = "ufvk"; v.shownSecret = "uview1" + "q".repeat(200) },
+        function (v) {},
+        function (v) { scene.narrowCheck("Settings, with a viewing key shown"); v.hideSecret()
+                       fake.migrationJson = JSON.stringify({ status: "in_progress", id: "run1", migratable: 500000000, migrated: 200000000, transactions: 12, mined: 5 })
+                       v.selectTab(0) },
+        function (v) {},
+        function (v) {
+            scene.narrowCheck("Home, a migration under way")
+            scene.dialogNames.slice(4).forEach(function (n) { find(n).open() })
+        },
+        function (v) {},
+        function (v) { scene.dialogNames.slice(4).forEach(function (n) { scene.dialogCheck(n, true) }) },
+        function (v) {
+            fake.sendStatusJson = JSON.stringify({ state: "previewed", requester: "zcash_wallet_ui_backend", ttlSecs: 95, preview: {
+                recipients: [{ address: "u1" + "x".repeat(140), pool: "orchard", amount: 150000000, amountZec: "1.5", memo: "Thanks for the coffee" }],
+                change: [{ pool: "orchard", amount: 1084000000, amountZec: "10.84" }], changeTotalZec: "10.84", fee: 10000, feeZec: "0.0001",
+                amountMadePublic: 0, amountMadePublicZec: "0", spentFromZec: { orchard: "12.3401" }, expiryHeight: 3050040 } })
+            fake.sendRequestId = "req1"
+            fake.migrationPlanJson = JSON.stringify({ migratingZec: "5", feeTotalZec: "0.0012", amountsMadePublicZec: ["1", "1", "1", "1", "1"],
+                transfers: 5, preparationTransactions: 1, firstBroadcast: 1764800000, lastBroadcast: 1765400000, expiresAt: 1764900000,
+                schedule: [{ broadcastHeight: 3050100, expiryHeight: 3050200 }], digest: "d1" })
+            find("reviewSheet").open(); find("migrationReviewSheet").open()
+        },
+        function (v) {},
+        function (v) { ["reviewSheet", "migrationReviewSheet"].forEach(function (n) { scene.dialogCheck(n, true) })
+                       fake.sendRequestId = ""; fake.sendStatusJson = "{}"; fake.migrationPlanJson = "" },
+        // ---- a desktop's width again: dialogs in place, not sheets ----
+        function (v) { scene.width = 1280 },
+        function (v) {},
+        function (v) {
+            scene.narrowCheck("Home on a desktop")
+            scene.dialogNames.forEach(function (n) { find(n).open() })
+        },
+        function (v) {},
+        function (v) { scene.dialogNames.forEach(function (n) { scene.dialogCheck(n, false) }) }
     ]
     property int step: 0
     Timer {
