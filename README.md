@@ -127,7 +127,7 @@ nix build .#checks.<system>.intent-provider   # the backend module takes deliver
 nix build .#checks.<system>.unlock-book       # zcash.wallet.unlock's bookkeeping, without Qt
 nix build .#checks.<system>.intent-replies    # what intents_module's replies to the backend's asks mean
 qml -I <qt>/lib/qt-6/qml -I ../logos-design-system/src/qml ci/states.qml   # the view against a fake
-                        # backend: first run, chain source, the Settings lock and intents
+                        # backend: first run, chain source, intents, and every screen at a phone's width
 ```
 
 The runners hand Basecamp the wallet backend's own dependencies (`zcash_wallet_core_module`,

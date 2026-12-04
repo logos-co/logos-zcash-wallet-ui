@@ -2,6 +2,7 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import Logos.Controls
+import Logos.Layouts
 import Logos.Theme
 import "accountkit" as Accounts
 
@@ -21,6 +22,12 @@ Item {
     QtObject {
         id: d
         objectName: "zcashWalletInternals"
+        // Where a radio's note and its branch start: under the radio's label.
+        readonly property int choiceIndent: Theme.size.controlXSmall + Theme.spacing.small
+        // Activity's first column, so the kinds line up.
+        readonly property int historyKindWidth: Theme.size.controlLarge * 2
+        // Settings' labels, so their buttons line up.
+        readonly property int settingsLabelWidth: Theme.size.controlLarge * 4
         // A wallet another app asked us to open, through intents_module: the backend holds the
         // request and answers it when the open job settles.
         readonly property string backendUnlock: root.ready ? (root.backend.unlockWallet || "") : ""
@@ -1031,7 +1038,8 @@ Item {
                 message: "These settings apply when a wallet opens. Close the wallet to change them."
             }
 
-            LogosText { text: "Where the wallet gets Zcash's chain"; font.pixelSize: 15 }
+            LogosText { text: "Where the wallet gets Zcash's chain"; font.pixelSize: Theme.typography.subtitleText
+                        Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap }
             LogosText { objectName: "chainNetworkLine"; Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap
                         textFormat: Text.PlainText; color: Theme.palette.textSecondary; text: root.torUseNetworkLine() }
             LogosText { objectName: "torUseIntro"; Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap
@@ -1069,7 +1077,7 @@ Item {
                 id: localNodePane
                 objectName: "ownNodeBranch"
                 Layout.fillWidth: true
-                Layout.leftMargin: 30
+                Layout.leftMargin: d.choiceIndent
                 visible: root.ownNodeChosen
                 spacing: Theme.spacing.small
                 // Read while on screen only: an absent zebrad_module costs the node module 1.5 s a read.
@@ -1103,7 +1111,7 @@ Item {
                 ColumnLayout {
                     objectName: "inLogosPane"
                     Layout.fillWidth: true
-                    Layout.leftMargin: 30
+                    Layout.leftMargin: d.choiceIndent
                     spacing: Theme.spacing.tiny
                     LogosText {
                         objectName: "localNodeState"
@@ -1118,10 +1126,12 @@ Item {
                         color: Theme.palette.textSecondary
                         text: root.localNodeDetail()
                     }
-                    RowLayout {
+                    // The button, and why it did nothing beside it, or under it when there is no room.
+                    LogosItemLayout {
                         Layout.fillWidth: true
-                        LogosButton { objectName: "manageLocalNodeButton"; text: "Open Zcash Zebra Node…"; enabled: root.ready; onClicked: root.manageLocalNode() }
-                        LogosText { objectName: "localNodeNote"; visible: text !== ""; Layout.fillWidth: true; textFormat: Text.PlainText
+                        leading: [ LogosButton { objectName: "manageLocalNodeButton"; text: "Open Zcash Zebra Node…"; enabled: root.ready
+                                                 onClicked: root.manageLocalNode() } ]
+                        LogosText { objectName: "localNodeNote"; visible: text !== ""; textFormat: Text.PlainText
                                     wrapMode: Text.Wrap; color: Theme.palette.error; text: root.localNodeNote }
                     }
                     LogosText {
@@ -1176,7 +1186,7 @@ Item {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 30
+                            Layout.leftMargin: d.choiceIndent
                             visible: root.localSends === "servers"
                             spacing: Theme.spacing.tiny
                             LogosText {
@@ -1239,7 +1249,7 @@ Item {
                 ColumnLayout {
                     objectName: "ownServerPane"
                     Layout.fillWidth: true
-                    Layout.leftMargin: 30
+                    Layout.leftMargin: d.choiceIndent
                     visible: root.sourcesKnown && (root.chainSource === "own" || root.ownAddressOpen)
                     spacing: Theme.spacing.tiny
                     RowLayout {
@@ -1306,7 +1316,7 @@ Item {
                         objectName: "ownServerHealth"
                         readonly property string healthState: root.healthState("own")
                         visible: root.chainSource === "own" && !pane.ownEdited
-                        Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideMiddle; font.pixelSize: 12
+                        Layout.fillWidth: true; textFormat: Text.PlainText; elide: Text.ElideMiddle; font.pixelSize: Theme.typography.secondaryText
                         color: Theme.palette.textSecondary
                         text: root.healthLine("own")
                     }
@@ -1340,7 +1350,7 @@ Item {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
-                            Layout.leftMargin: 30
+                            Layout.leftMargin: d.choiceIndent
                             visible: root.localSends === "servers"
                             spacing: Theme.spacing.tiny
                             LogosText {
@@ -1411,7 +1421,7 @@ Item {
             ColumnLayout {
                 objectName: "publicBranch"
                 Layout.fillWidth: true
-                Layout.leftMargin: 30
+                Layout.leftMargin: d.choiceIndent
                 visible: !root.ownNodeChosen
                 spacing: Theme.spacing.small
 
@@ -1468,7 +1478,7 @@ Item {
                         }
                     }
                     LogosText { objectName: "torUseEveryMode"; Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap
-                                font.pixelSize: 12; color: Theme.palette.textTertiary; text: root.torUseEveryMode }
+                                font.pixelSize: Theme.typography.secondaryText; color: Theme.palette.textTertiary; text: root.torUseEveryMode }
                     LogosText { objectName: "torUseLockedLine"; visible: root.networkLocked; color: Theme.palette.textSecondary
                                 text: "Close the wallet to change this." }
                     LogosNotice {
@@ -1500,41 +1510,49 @@ Item {
                     onManage: root.manageTor()
                 }
 
-                RowLayout {
+                // The servers' state beside the heading, or under it where it doesn't fit.
+                LogosItemLayout {
+                    objectName: "serversHeading"
                     Layout.fillWidth: true
                     Layout.topMargin: Theme.spacing.small
-                    LogosText { text: "Servers"; font.weight: Theme.typography.weightMedium }
-                    LogosInfoButton {
-                        objectName: "operatorsInfo"
-                        title: "More than one operator"
-                        text: "With Everything or Nothing, blocks come from each operator in turn and must fit together, so a "
-                              + "false chain stops the sync, and no one operator sees every transaction you look up. With Only what "
-                              + "identifies you, blocks come from one operator and lookups go to the other, which checks the first "
-                              + "one's chain every two minutes. If a server stops answering, the next one takes over; with Only what "
-                              + "identifies you, only a server of the operator you sync from does. A transaction one server accepts "
-                              + "must reach another server within two minutes, or the wallet sends it there too. Servers of the same "
-                              + "operator only stand in for each other."
+                    RowLayout {
+                        LogosText { text: "Servers"; font.weight: Theme.typography.weightMedium }
+                        LogosInfoButton {
+                            objectName: "operatorsInfo"
+                            title: "More than one operator"
+                            text: "With Everything or Nothing, blocks come from each operator in turn and must fit together, so a "
+                                  + "false chain stops the sync, and no one operator sees every transaction you look up. With Only what "
+                                  + "identifies you, blocks come from one operator and lookups go to the other, which checks the first "
+                                  + "one's chain every two minutes. If a server stops answering, the next one takes over; with Only what "
+                                  + "identifies you, only a server of the operator you sync from does. A transaction one server accepts "
+                                  + "must reach another server within two minutes, or the wallet sends it there too. Servers of the same "
+                                  + "operator only stand in for each other."
+                        }
+                        Item { Layout.fillWidth: true }
                     }
-                    LogosBadge { visible: root.overall !== ""; text: root.overallLabel(root.overall); color: root.overallColor(root.overall) }
-                    Item { Layout.fillWidth: true }
+                    meta: [ LogosBadge { objectName: "serversBadge"; visible: root.overall !== ""
+                                         text: root.overallLabel(root.overall); color: root.overallColor(root.overall) } ]
                 }
 
                 // Servers picked for you: what is in use, read-only.
                 Repeater {
                     objectName: "pickedRows"
                     model: root.choosingServers ? [] : root.serverList.filter(function (s) { return s.enabled === true })
-                    RowLayout {
+                    LogosItemLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        LogosText { textFormat: Text.PlainText; text: modelData.label || modelData.id || "" }
-                        LogosText { visible: text !== "" && text !== (modelData.label || ""); textFormat: Text.PlainText
-                                    color: Theme.palette.textTertiary; text: modelData.operator || "" }
-                        LogosBadge { visible: root.torUse === "all" && modelData.direct === true && !root.isLanUrl(modelData.url)
-                                     text: "Without Tor"; color: Theme.palette.warning }
-                        LogosText { objectName: "pickedHealth_" + modelData.id
-                                    Layout.fillWidth: true; Layout.preferredWidth: 1; horizontalAlignment: Text.AlignRight; elide: Text.ElideMiddle
-                                    textFormat: Text.PlainText; font.pixelSize: 12; color: Theme.palette.textSecondary
-                                    text: root.healthLine(modelData.id) }
+                        spacing: Theme.spacing.small
+                        LogosText { textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere; text: modelData.label || modelData.id || "" }
+                        meta: [
+                            LogosText { visible: text !== "" && text !== (modelData.label || ""); textFormat: Text.PlainText
+                                        color: Theme.palette.textTertiary; text: modelData.operator || "" },
+                            LogosBadge { visible: root.torUse === "all" && modelData.direct === true && !root.isLanUrl(modelData.url)
+                                         text: "Without Tor"; color: Theme.palette.warning },
+                            LogosText { objectName: "pickedHealth_" + modelData.id
+                                        Layout.fillWidth: true; wrapMode: Text.Wrap
+                                        textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText; color: Theme.palette.textSecondary
+                                        text: root.healthLine(modelData.id) }
+                        ]
                     }
                 }
 
@@ -1547,14 +1565,16 @@ Item {
                     LogosText { Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap; color: Theme.palette.textSecondary
                                 text: "Add a lightwalletd server you trust: an address like zebra.lan:9067, or https://host:port. "
                                       + "Servers on your own network are reached directly, without Tor." }
-                    RowLayout {
+                    // The address, its name and Add on one line; the name goes under the address when there is no room.
+                    LogosItemLayout {
                         Layout.fillWidth: true
-                        LogosTextField { id: addServerAddress; objectName: "addServerAddress"; Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosTextField { id: addServerAddress; objectName: "addServerAddress"
                                          placeholderText: "192.168.1.20:9067" }
-                        LogosTextField { id: addServerName; objectName: "addServerName"; Layout.preferredWidth: 180
-                                         placeholderText: "Name (optional)" }
-                        LogosButton { objectName: "addServerButton"; text: "Add"
-                                      enabled: root.ready && addServerAddress.text.trim() !== ""; onClicked: pane.addServer() }
+                        meta: [ LogosTextField { id: addServerName; objectName: "addServerName"; Layout.preferredWidth: d.settingsLabelWidth
+                                                 Layout.fillWidth: true; placeholderText: "Name (optional)" } ]
+                        trailing: [ LogosButton { objectName: "addServerButton"; text: "Add"
+                                                  enabled: root.ready && addServerAddress.text.trim() !== ""; onClicked: pane.addServer() } ]
                     }
                 }
                 LogosNotice {
@@ -1578,62 +1598,68 @@ Item {
                         Layout.fillWidth: true
                         contentItem: ColumnLayout {
                             spacing: Theme.spacing.tiny
-                            RowLayout {
+                            LogosItemLayout {
                                 Layout.fillWidth: true
-                                LogosText { textFormat: Text.PlainText; text: modelData.label || modelData.id || "" }
-                                LogosText { visible: text !== "" && text !== (modelData.label || ""); textFormat: Text.PlainText
-                                            color: Theme.palette.textTertiary; text: modelData.operator || "" }
-                                LogosBadge { objectName: "lanBadge_" + modelData.id; visible: serverRow.lan
-                                             text: "Your network"; color: Theme.palette.textSecondary }
-                                LogosBadge { objectName: "withoutTorBadge_" + modelData.id; visible: serverRow.direct
-                                             text: "Without Tor"; color: Theme.palette.warning }
-                                // Takes the free space but asks for none, so a long error elides (keeping its cause)
-                                // instead of widening the row and pushing its controls out.
-                                LogosText { objectName: "serverHealth_" + modelData.id
-                                            readonly property string healthState: modelData.enabled ? root.healthState(modelData.id) : ""
-                                            Layout.fillWidth: true; Layout.preferredWidth: 1; horizontalAlignment: Text.AlignRight; elide: Text.ElideMiddle
-                                            textFormat: Text.PlainText; font.pixelSize: 12; color: Theme.palette.textSecondary
-                                            text: modelData.enabled ? root.healthLine(modelData.id) : "" }
+                                spacing: Theme.spacing.small
+                                LogosText { textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere; text: modelData.label || modelData.id || "" }
+                                meta: [
+                                    LogosText { visible: text !== "" && text !== (modelData.label || ""); textFormat: Text.PlainText
+                                                color: Theme.palette.textTertiary; text: modelData.operator || "" },
+                                    LogosBadge { objectName: "lanBadge_" + modelData.id; visible: serverRow.lan
+                                                 text: "Your network"; color: Theme.palette.textSecondary },
+                                    LogosBadge { objectName: "withoutTorBadge_" + modelData.id; visible: serverRow.direct
+                                                 text: "Without Tor"; color: Theme.palette.warning },
+                                    // A long error wraps under the rest rather than widening the row.
+                                    LogosText { objectName: "serverHealth_" + modelData.id
+                                                readonly property string healthState: modelData.enabled ? root.healthState(modelData.id) : ""
+                                                Layout.fillWidth: true; wrapMode: Text.Wrap
+                                                textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText; color: Theme.palette.textSecondary
+                                                text: modelData.enabled ? root.healthLine(modelData.id) : "" }
+                                ]
                             }
-                            RowLayout {
+                            // Its address and how it is reached, then its switches: beside it while they fit, under it on a phone.
+                            LogosItemLayout {
                                 Layout.fillWidth: true
-                                LogosText { Layout.fillWidth: true; Layout.preferredWidth: 1; elide: Text.ElideRight; textFormat: Text.PlainText
-                                            font.pixelSize: 11; color: Theme.palette.textTertiary
+                                spacing: Theme.spacing.small
+                                LogosText { wrapMode: Text.WrapAtWordBoundaryOrAnywhere; textFormat: Text.PlainText
+                                            font.pixelSize: Theme.typography.secondaryText; color: Theme.palette.textTertiary
                                             text: (modelData.url || "") + (serverRow.lan ? " · reached directly, without Tor"
                                                   : serverRow.onion ? (root.torUse === "none" ? " · an onion service, off without Tor"
                                                                                               : " · an onion service, always through Tor")
                                                   : root.torUse === "none" ? " · directly, without Tor"
                                                   : root.torUse === "identifying" ? " · blocks directly, lookups and sends through Tor"
                                                   : serverRow.direct ? " · without Tor" : " · through Tor") }
-                                // Off asks first, below; on needs no asking.
-                                LogosSwitch {
-                                    objectName: "torSwitch_" + modelData.id
-                                    visible: !root.networkLocked && root.torUse === "all" && !serverRow.lan && !serverRow.onion
-                                    text: "Tor"
-                                    checkable: false
-                                    checked: !serverRow.direct
-                                    enabled: root.ready
-                                    onClicked: {
-                                        if (serverRow.direct) root.networkCall(backend.setServerTor(modelData.id, true), "servers")
-                                        else root.torOffAskedFor = modelData.id
+                                meta: [
+                                    // Off asks first, below; on needs no asking.
+                                    LogosSwitch {
+                                        objectName: "torSwitch_" + modelData.id
+                                        visible: !root.networkLocked && root.torUse === "all" && !serverRow.lan && !serverRow.onion
+                                        text: "Tor"
+                                        checkable: false
+                                        checked: !serverRow.direct
+                                        enabled: root.ready
+                                        onClicked: {
+                                            if (serverRow.direct) root.networkCall(backend.setServerTor(modelData.id, true), "servers")
+                                            else root.torOffAskedFor = modelData.id
+                                        }
+                                    },
+                                    LogosSwitch {
+                                        objectName: "serverSwitch_" + modelData.id
+                                        visible: !root.networkLocked
+                                        text: "Use"
+                                        checkable: false
+                                        checked: modelData.enabled === true
+                                        enabled: root.ready
+                                        onClicked: root.networkCall(backend.setServerEnabled(modelData.id, !modelData.enabled), "servers")
+                                    },
+                                    LogosButton {
+                                        objectName: "removeServer_" + modelData.id
+                                        visible: !root.networkLocked && modelData.source === "user"
+                                        text: "Remove"
+                                        enabled: root.ready
+                                        onClicked: root.networkCall(backend.removeServer(modelData.id), "servers")
                                     }
-                                }
-                                LogosSwitch {
-                                    objectName: "serverSwitch_" + modelData.id
-                                    visible: !root.networkLocked
-                                    text: "Use"
-                                    checkable: false
-                                    checked: modelData.enabled === true
-                                    enabled: root.ready
-                                    onClicked: root.networkCall(backend.setServerEnabled(modelData.id, !modelData.enabled), "servers")
-                                }
-                                LogosButton {
-                                    objectName: "removeServer_" + modelData.id
-                                    visible: !root.networkLocked && modelData.source === "user"
-                                    text: "Remove"
-                                    enabled: root.ready
-                                    onClicked: root.networkCall(backend.removeServer(modelData.id), "servers")
-                                }
+                                ]
                             }
                             LogosNotice {
                                 objectName: "torOffConfirm_" + modelData.id
@@ -1680,45 +1706,50 @@ Item {
     }
 
     ColumnLayout {
-        anchors.fill: parent; anchors.margins: 16; spacing: 10
+        anchors.fill: parent; anchors.margins: Theme.pageMargin(root.width); spacing: Theme.spacing.medium
 
-        RowLayout {
+        // The title, then the sync chip, the network and Close wallet: beside it while they fit, under it on a phone.
+        LogosItemLayout {
+            objectName: "headerRow"
             Layout.fillWidth: true
-            LogosText { text: "Zcash"; font.pixelSize: 22 }
-            Item { Layout.fillWidth: true }
-            LogosText { objectName: "syncChip"; textFormat: Text.PlainText; font.pixelSize: 12
-                        color: root.nodeBehind > 0 && root.sync.state === "synced" ? Theme.palette.warning : Theme.palette.textSecondary
-                        text: root.syncChip() }
-            // Orange marks the networks where the money is not real.
-            LogosComboBox {
-                id: networkPicker
-                objectName: "networkPicker"
-                readonly property int shownIndex: Math.max(0, (root.networks.networks || []).indexOf(root.displayedNetwork))
-                enabled: root.canPickNetwork
-                model: root.networks.networks || []
-                placeholderText: root.displayedNetwork || "—"
-                textColor: root.displayedNetwork === "mainnet" ? Theme.palette.success : Theme.palette.accentOrange
-                // Set, not bound: a new model and a pick both reset currentIndex. A refused switch shows the network in use.
-                function showNetwork() { currentIndex = shownIndex }
-                onModelChanged: Qt.callLater(showNetwork)
-                onShownIndexChanged: Qt.callLater(showNetwork)
-                Component.onCompleted: showNetwork()
-                onActivated: function (index) {
-                    root.selectNetwork(textAt(index))
-                    Qt.callLater(showNetwork)
+            LogosText { text: "Zcash"; font.pixelSize: Theme.typography.panelTitleText }
+            meta: [
+                LogosText { objectName: "syncChip"; textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
+                            color: root.nodeBehind > 0 && root.sync.state === "synced" ? Theme.palette.warning : Theme.palette.textSecondary
+                            text: root.syncChip() },
+                // Orange marks the networks where the money is not real.
+                LogosComboBox {
+                    id: networkPicker
+                    objectName: "networkPicker"
+                    readonly property int shownIndex: Math.max(0, (root.networks.networks || []).indexOf(root.displayedNetwork))
+                    enabled: root.canPickNetwork
+                    model: root.networks.networks || []
+                    placeholderText: root.displayedNetwork || "—"
+                    textColor: root.displayedNetwork === "mainnet" ? Theme.palette.success : Theme.palette.accentOrange
+                    // Set, not bound: a new model and a pick both reset currentIndex. A refused switch shows the network in use.
+                    function showNetwork() { currentIndex = shownIndex }
+                    onModelChanged: Qt.callLater(showNetwork)
+                    onShownIndexChanged: Qt.callLater(showNetwork)
+                    Component.onCompleted: showNetwork()
+                    onActivated: function (index) {
+                        root.selectNetwork(textAt(index))
+                        Qt.callLater(showNetwork)
+                    }
+                },
+                LogosButton {
+                    objectName: "closeWalletButton"
+                    visible: root.walletOpen
+                    enabled: root.ready && !root.busy
+                    text: "Close wallet"
+                    onClicked: { root.hideSecret(); backend.closeWallet() }
                 }
-            }
-            LogosButton {
-                objectName: "closeWalletButton"
-                visible: root.walletOpen
-                enabled: root.ready && !root.busy
-                text: "Close wallet"
-                onClicked: { root.hideSecret(); backend.closeWallet() }
-            }
+            ]
         }
 
         LogosText {
             objectName: "statusLine"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
             textFormat: Text.PlainText
             color: Theme.palette.textSecondary
             text: !root.ready ? "" : (root.busy ? root.jobLine()
@@ -1766,7 +1797,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                LogosText { text: "Wallets"; font.pixelSize: 22 }
+                LogosText { text: "Wallets"; font.pixelSize: Theme.typography.panelTitleText }
                 Item { Layout.fillWidth: true }
             }
             // A network's first visit: Node is the one place this is set, and wallets wait for it.
@@ -1781,14 +1812,17 @@ Item {
                                          enabled: root.ready; onClicked: networkSheet.open() } ]
             }
 
-            RowLayout {
+            LogosButtonRow {
+                objectName: "walletsButtons"
                 Layout.fillWidth: true
-                spacing: Theme.spacing.small
-                LogosButton { objectName: "createWalletButton"; text: "Create"; enabled: root.ready && !root.busy && !root.nodeSetupNeeded; onClicked: createSheet.open() }
-                LogosButton { objectName: "restoreWalletButton"; text: "Restore"; enabled: root.ready && !root.busy && !root.nodeSetupNeeded; onClicked: restoreSheet.open() }
-                LogosButton { objectName: "networkSettingsButton"; text: "Node"; enabled: root.ready; onClicked: networkSheet.open() }
-                Item { Layout.fillWidth: true }
-                LogosButton { objectName: "refreshWalletsButton"; text: "Refresh"; enabled: root.ready; onClicked: backend.clearAndRefresh() }
+                leftActions: [
+                    LogosButton { objectName: "createWalletButton"; text: "Create"; enabled: root.ready && !root.busy && !root.nodeSetupNeeded; onClicked: createSheet.open() },
+                    LogosButton { objectName: "restoreWalletButton"; text: "Restore"; enabled: root.ready && !root.busy && !root.nodeSetupNeeded; onClicked: restoreSheet.open() },
+                    LogosButton { objectName: "networkSettingsButton"; text: "Node"; enabled: root.ready; onClicked: networkSheet.open() }
+                ]
+                rightActions: [
+                    LogosButton { objectName: "refreshWalletsButton"; text: "Refresh"; enabled: root.ready; onClicked: backend.clearAndRefresh() }
+                ]
             }
 
             Item {
@@ -1797,6 +1831,9 @@ Item {
                 LogosText {
                     objectName: "walletsEmpty"
                     anchors.centerIn: parent
+                    width: Math.min(implicitWidth, parent.width)
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
                     visible: root.walletsOnNetwork.length === 0
                     color: Theme.palette.textSecondary
                     text: "No wallets on " + (root.activeNetwork || "this network") + " yet"
@@ -1810,17 +1847,16 @@ Item {
                     model: root.walletsOnNetwork
                     delegate: LogosFrame {
                         width: ListView.view.width
-                        contentItem: RowLayout {
+                        contentItem: LogosItemLayout {
                             spacing: Theme.spacing.small
-                            LogosText { text: modelData.name; textFormat: Text.PlainText }
-                            LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary
-                                        text: "from block " + root.fmtHeight(modelData.birthdayHeight) }
-                            Item { Layout.fillWidth: true }
-                            LogosButton {
+                            LogosText { text: modelData.name; textFormat: Text.PlainText; wrapMode: Text.WrapAnywhere }
+                            meta: [ LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary
+                                                text: "from block " + root.fmtHeight(modelData.birthdayHeight) } ]
+                            trailing: [ LogosButton {
                                 text: "Open"
                                 enabled: root.ready && !root.busy && !root.nodeSetupNeeded
                                 onClicked: { openNameField.text = modelData.name; openWalletSheet.open() }
-                            }
+                            } ]
                         }
                     }
                 }
@@ -1875,6 +1911,7 @@ Item {
                     }
 
                     LogosNotice {
+                        id: transparentNotice
                         objectName: "transparentRow"
                         Layout.fillWidth: true
                         shown: root.balancesReady && (root.zatOf(root.transparentPool.total) > 0
@@ -1883,7 +1920,9 @@ Item {
                         title: "Transparent funds"
                         message: root.balancesReady ? root.transparentMessage() : ""
                         actions: [
+                            // As wide as the message: the notice lays its actions out in a row that never wraps.
                             ColumnLayout {
+                                width: transparentNotice.availableWidth - transparentNotice.messageItem.parent.x
                                 spacing: Theme.spacing.tiny
                                 RowLayout {
                                     LogosBadge { text: "Transparent"; color: Theme.palette.warning }
@@ -1896,29 +1935,34 @@ Item {
                                 // One Shield per address: shielding several in one transaction links them (ZIP 315).
                                 Repeater {
                                     model: root.transparentAddressList
-                                    RowLayout {
+                                    LogosItemLayout {
                                         id: addressRow
                                         readonly property var row: root.transparentByAddress[modelData] || ({})
+                                        Layout.fillWidth: true
                                         spacing: Theme.spacing.small
-                                        LogosText { textFormat: Text.PlainText; font.pixelSize: 12; text: modelData }
-                                        LogosText { objectName: "transparentAmount_" + modelData
-                                                    textFormat: Text.PlainText; font.pixelSize: 12; color: Theme.palette.textSecondary
-                                                    text: addressRow.row.totalZec + " ZEC" + (root.zatOf(addressRow.row.uneconomic) > 0
-                                                          ? " + " + addressRow.row.uneconomicZec + " ZEC too small to spend" : "") }
-                                        LogosButton {
+                                        LogosText { textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
+                                                    wrapMode: Text.WrapAnywhere; text: modelData }
+                                        meta: [
+                                            LogosText { objectName: "transparentAmount_" + modelData
+                                                        textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText; color: Theme.palette.textSecondary
+                                                        wrapMode: Text.Wrap
+                                                        text: addressRow.row.totalZec + " ZEC" + (root.zatOf(addressRow.row.uneconomic) > 0
+                                                              ? " + " + addressRow.row.uneconomicZec + " ZEC too small to spend" : "") },
+                                            LogosText {
+                                                visible: root.zatOf(addressRow.row.spendable) < root.shieldThreshold
+                                                font.pixelSize: Theme.typography.secondaryText
+                                                color: Theme.palette.textSecondary
+                                                text: root.zatOf(addressRow.row.total) >= root.shieldThreshold ? "Waiting for confirmations"
+                                                      : root.zatOf(addressRow.row.total) > 0 ? "Too small to shield" : "Too small to spend"
+                                            }
+                                        ]
+                                        trailing: [ LogosButton {
                                             objectName: "shieldButton"
                                             visible: root.zatOf(addressRow.row.spendable) >= root.shieldThreshold
                                             text: "Shield"
                                             enabled: root.ready && !root.sendLive
                                             onClicked: root.shield(modelData)
-                                        }
-                                        LogosText {
-                                            visible: root.zatOf(addressRow.row.spendable) < root.shieldThreshold
-                                            font.pixelSize: 12
-                                            color: Theme.palette.textSecondary
-                                            text: root.zatOf(addressRow.row.total) >= root.shieldThreshold ? "Waiting for confirmations"
-                                                  : root.zatOf(addressRow.row.total) > 0 ? "Too small to shield" : "Too small to spend"
-                                        }
+                                        } ]
                                     }
                                 }
                             }
@@ -1927,6 +1971,7 @@ Item {
 
                     // Migration required: Orchard funds that no live run is moving.
                     LogosNotice {
+                        id: orchardNotice
                         objectName: "orchardRow"
                         Layout.fillWidth: true
                         shown: root.balancesReady && root.zatOf(root.orchard.total) > 0 && !root.migrationLive
@@ -1940,28 +1985,33 @@ Item {
                                        : "ZIP 318 does not move less than 0.01 ZEC."))
                                  : ""
                         actions: [
-                            LogosBadge { text: "Orchard"; color: Theme.palette.info },
-                            LogosButton {
-                                objectName: "migrateButton"
-                                visible: root.zatOf(root.orchard.total) >= root.minMigratable
-                                text: root.migrationJob === "plan" ? "Planning…" : "Move privately"
-                                enabled: root.ready && root.migrationJob === "" && root.zatOf(root.orchard.spendable) >= root.minMigratable
-                                onClicked: root.startMigration()
-                            },
-                            LogosButton {
-                                objectName: "migrateNowButton"
-                                visible: root.zatOf(root.orchard.total) >= root.minMigratable
-                                text: "Move now"
-                                enabled: root.ready && root.migrationJob === "" && !root.sendLive
-                                         && root.zatOf(root.orchard.spendable) >= root.minMigratable
-                                onClicked: root.migrateNow()
-                            },
-                            LogosText {
-                                visible: root.zatOf(root.orchard.total) >= root.minMigratable
-                                         && root.zatOf(root.orchard.spendable) < root.minMigratable
-                                font.pixelSize: 12
-                                color: Theme.palette.textSecondary
-                                text: "Waiting for confirmations"
+                            // As wide as the message, so the buttons go under each other when they don't fit beside.
+                            Flow {
+                                width: orchardNotice.availableWidth - orchardNotice.messageItem.parent.x
+                                spacing: Theme.spacing.small
+                                LogosBadge { text: "Orchard"; color: Theme.palette.info }
+                                LogosButton {
+                                    objectName: "migrateButton"
+                                    visible: root.zatOf(root.orchard.total) >= root.minMigratable
+                                    text: root.migrationJob === "plan" ? "Planning…" : "Move privately"
+                                    enabled: root.ready && root.migrationJob === "" && root.zatOf(root.orchard.spendable) >= root.minMigratable
+                                    onClicked: root.startMigration()
+                                }
+                                LogosButton {
+                                    objectName: "migrateNowButton"
+                                    visible: root.zatOf(root.orchard.total) >= root.minMigratable
+                                    text: "Move now"
+                                    enabled: root.ready && root.migrationJob === "" && !root.sendLive
+                                             && root.zatOf(root.orchard.spendable) >= root.minMigratable
+                                    onClicked: root.migrateNow()
+                                }
+                                LogosText {
+                                    visible: root.zatOf(root.orchard.total) >= root.minMigratable
+                                             && root.zatOf(root.orchard.spendable) < root.minMigratable
+                                    font.pixelSize: Theme.typography.secondaryText
+                                    color: Theme.palette.textSecondary
+                                    text: "Waiting for confirmations"
+                                }
                             }
                         ]
                     }
@@ -1973,18 +2023,18 @@ Item {
                         Layout.fillWidth: true
                         contentItem: ColumnLayout {
                             spacing: Theme.spacing.small
-                            RowLayout {
+                            LogosItemLayout {
                                 Layout.fillWidth: true
-                                LogosText { objectName: "migrationTitle"; font.pixelSize: 15; text: root.migrationTitle() }
-                                LogosBadge { text: "Orchard to Ironwood"; color: Theme.palette.info }
-                                Item { Layout.fillWidth: true }
-                                LogosInfoButton {
+                                LogosText { objectName: "migrationTitle"; font.pixelSize: Theme.typography.subtitleText
+                                            wrapMode: Text.Wrap; text: root.migrationTitle() }
+                                meta: [ LogosBadge { text: "Orchard to Ironwood"; color: Theme.palette.info } ]
+                                trailing: [ LogosInfoButton {
                                     title: "Moving Orchard funds"
                                     text: "ZIP 318 moves Orchard funds into Ironwood in fixed amounts, at random times, so that "
                                           + "they blend with other wallets' migrations. Each amount is public as it moves; who owns it "
                                           + "is not. The wallet broadcasts only while it is open and synced, so a run can slip by "
                                           + "a few hours; that is normal."
-                                }
+                                } ]
                             }
                             LogosStageLane {
                                 objectName: "migrationStageLane"
@@ -2050,23 +2100,27 @@ Item {
                                 shown: message.length > 0 && !migrationReview.visible
                                 message: root.migrationError
                             }
-                            RowLayout {
-                                spacing: Theme.spacing.small
-                                LogosButton { objectName: "pauseMigrationButton"; text: root.migrationJob === "pause" ? "Pausing…" : "Pause"
-                                              visible: root.migrationLive && root.migration.paused !== true
-                                              enabled: root.ready && root.migrationJob === ""
-                                              onClicked: backend.pauseMigration() }
-                                LogosButton { objectName: "resumeMigrationButton"; text: root.migrationJob === "resume" ? "Resuming…" : "Resume"
-                                              visible: root.migrationLive && root.migration.paused === true
-                                              enabled: root.ready && root.migrationJob === ""
-                                              onClicked: backend.resumeMigration() }
-                                LogosButton { objectName: "cancelMigrationButton"; text: root.migrationJob === "cancel" ? "Cancelling…" : "Cancel"
-                                              visible: root.migrationLive
-                                              enabled: root.ready && root.migrationJob === ""
-                                              onClicked: cancelMigrationSheet.open() }
-                                LogosButton { objectName: "dismissMigrationButton"; text: "Dismiss"
-                                              visible: root.migrationEnded
-                                              onClicked: root.dismissedRun = root.migration.id || "" }
+                            LogosButtonRow {
+                                Layout.fillWidth: true
+                                stackOnPhone: false
+                                alignment: Qt.AlignLeft
+                                leftActions: [
+                                    LogosButton { objectName: "pauseMigrationButton"; text: root.migrationJob === "pause" ? "Pausing…" : "Pause"
+                                                  visible: root.migrationLive && root.migration.paused !== true
+                                                  enabled: root.ready && root.migrationJob === ""
+                                                  onClicked: backend.pauseMigration() },
+                                    LogosButton { objectName: "resumeMigrationButton"; text: root.migrationJob === "resume" ? "Resuming…" : "Resume"
+                                                  visible: root.migrationLive && root.migration.paused === true
+                                                  enabled: root.ready && root.migrationJob === ""
+                                                  onClicked: backend.resumeMigration() },
+                                    LogosButton { objectName: "cancelMigrationButton"; text: root.migrationJob === "cancel" ? "Cancelling…" : "Cancel"
+                                                  visible: root.migrationLive
+                                                  enabled: root.ready && root.migrationJob === ""
+                                                  onClicked: cancelMigrationSheet.open() },
+                                    LogosButton { objectName: "dismissMigrationButton"; text: "Dismiss"
+                                                  visible: root.migrationEnded
+                                                  onClicked: root.dismissedRun = root.migration.id || "" }
+                                ]
                             }
                         }
                     }
@@ -2074,16 +2128,15 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: Theme.spacing.tiny
-                        RowLayout {
+                        LogosItemLayout {
                             Layout.fillWidth: true
-                            LogosText { objectName: "syncLine"; textFormat: Text.PlainText; text: root.syncLine() }
-                            Item { Layout.fillWidth: true }
-                            LogosBadge {
+                            LogosText { objectName: "syncLine"; textFormat: Text.PlainText; wrapMode: Text.Wrap; text: root.syncLine() }
+                            meta: [ LogosBadge {
                                 objectName: "serverHealthBadge"
                                 visible: root.overall !== "" && root.serversInUse
                                 text: root.overallLabel(root.overall)
                                 color: root.overallColor(root.overall)
-                            }
+                            } ]
                         }
                         LogosProgressBar {
                             objectName: "syncProgress"
@@ -2101,7 +2154,7 @@ Item {
                             wrapMode: Text.Wrap
                             textFormat: Text.PlainText
                             color: Theme.palette.warning
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.typography.secondaryText
                             text: root.nodeLine()
                         }
                         LogosText {
@@ -2110,7 +2163,7 @@ Item {
                             wrapMode: Text.Wrap
                             textFormat: Text.PlainText
                             color: Theme.palette.warning
-                            font.pixelSize: 12
+                            font.pixelSize: Theme.typography.secondaryText
                             text: "Last sync error: " + (root.sync.lastError || "")
                         }
                     }
@@ -2186,7 +2239,7 @@ Item {
                         objectName: "sendMemoField"
                         visible: root.memoAllowed && !root.sendIsUri
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 80
+                        Layout.preferredHeight: Theme.size.controlLarge * 2
                         enabled: !root.sendLive
                         placeholderText: "Private note to a shielded recipient (optional)"
                     }
@@ -2295,17 +2348,18 @@ Item {
             // Activity: one page of history, newest first; a row expands into its detail.
             ColumnLayout {
                 spacing: Theme.spacing.small
-                RowLayout {
+                LogosItemLayout {
                     Layout.fillWidth: true
                     LogosText { textFormat: Text.PlainText; color: Theme.palette.textSecondary
                                 text: root.historyRead ? "Page " + (root.historyPage + 1) : "" }
-                    Item { Layout.fillWidth: true }
-                    LogosButton { objectName: "historyNewerButton"; text: "Newer"; enabled: root.historyPage > 0
-                                  onClicked: backend.showHistoryPage(root.historyPage - 1) }
-                    LogosButton { objectName: "historyOlderButton"; text: "Older"
-                                  enabled: root.historyRows.length > 0 && root.historyRows.length >= (root.historyData.pageSize || 25)
-                                  onClicked: backend.showHistoryPage(root.historyPage + 1) }
-                    LogosButton { text: "Refresh"; enabled: root.ready; onClicked: backend.refreshHistory() }
+                    meta: [
+                        LogosButton { objectName: "historyNewerButton"; text: "Newer"; enabled: root.historyPage > 0
+                                      onClicked: backend.showHistoryPage(root.historyPage - 1) },
+                        LogosButton { objectName: "historyOlderButton"; text: "Older"
+                                      enabled: root.historyRows.length > 0 && root.historyRows.length >= (root.historyData.pageSize || 25)
+                                      onClicked: backend.showHistoryPage(root.historyPage + 1) },
+                        LogosButton { text: "Refresh"; enabled: root.ready; onClicked: backend.refreshHistory() }
+                    ]
                 }
                 LogosText { objectName: "historyEmpty"; visible: root.historyRead && root.historyRows.length === 0
                             color: Theme.palette.textSecondary
@@ -2320,94 +2374,105 @@ Item {
                     delegate: Rectangle {
                         id: txRow
                         width: ListView.view.width
-                        implicitHeight: txCol.implicitHeight + 12
-                        radius: 4
+                        implicitHeight: txCol.implicitHeight + Theme.spacing.medium
+                        radius: Theme.spacing.radiusSmall
                         readonly property bool open: root.openTx === modelData.txid
                         readonly property bool header: modelData.kind === "migrationGroup"
                         color: open ? Theme.palette.surface : "transparent"
                         ColumnLayout {
                             id: txCol
                             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                            anchors.margins: 6
+                            anchors.margins: Theme.spacing.small
                             // A migration row sits under its heading.
-                            anchors.leftMargin: modelData.kind === "migration" ? 30 : 6
-                            spacing: 4
-                            RowLayout {
+                            anchors.leftMargin: modelData.kind === "migration" ? d.choiceIndent : Theme.spacing.small
+                            spacing: Theme.spacing.tiny
+                            // What it is, then the button; the parts go onto more lines when they don't fit one.
+                            LogosItemLayout {
                                 objectName: "migrationGroupHeader"
                                 visible: txRow.header
                                 Layout.fillWidth: true
                                 spacing: Theme.spacing.small
-                                LogosText { Layout.preferredWidth: 80; text: "Migration" }
-                                LogosBadge { text: "Orchard to Ironwood"; color: Theme.palette.info }
-                                LogosText { textFormat: Text.PlainText
-                                            text: (modelData.count || 0) + " transactions"
-                                                  + (modelData.pending ? " · " + modelData.pending + " pending" : "")
-                                                  + (modelData.moved ? " · " + root.zecOf(modelData.moved) + " ZEC moved" : "") }
-                                Item { Layout.fillWidth: true }
-                                LogosButton { objectName: "migrationGroupToggle"; text: root.migrationGroupOpen ? "Hide" : "Show"
-                                              onClicked: root.migrationGroupOpen = !root.migrationGroupOpen }
+                                Flow {
+                                    spacing: Theme.spacing.small
+                                    LogosText { width: d.historyKindWidth; text: "Migration" }
+                                    LogosBadge { text: "Orchard to Ironwood"; color: Theme.palette.info }
+                                    LogosText { textFormat: Text.PlainText; width: Math.min(implicitWidth, parent.width); wrapMode: Text.Wrap
+                                                text: (modelData.count || 0) + " transactions"
+                                                      + (modelData.pending ? " · " + modelData.pending + " pending" : "")
+                                                      + (modelData.moved ? " · " + root.zecOf(modelData.moved) + " ZEC moved" : "") }
+                                }
+                                trailing: [ LogosButton { objectName: "migrationGroupToggle"; text: root.migrationGroupOpen ? "Hide" : "Show"
+                                                          onClicked: root.migrationGroupOpen = !root.migrationGroupOpen } ]
                             }
-                            RowLayout {
+                            LogosItemLayout {
                                 visible: !txRow.header
                                 Layout.fillWidth: true
                                 spacing: Theme.spacing.small
-                                LogosText { Layout.preferredWidth: 80; text: root.kindLabel(modelData.kind) }
-                                LogosBadge { text: root.txIsTransparent(modelData) ? "Transparent" : "Shielded"
-                                             color: root.txIsTransparent(modelData) ? Theme.palette.warning : Theme.palette.success }
-                                LogosBadge { visible: root.zatOf(modelData.amountMadePublic) > 0; text: "Public amount"
-                                             color: Theme.palette.warning }
-                                LogosText { objectName: "historyIntent"; textFormat: Text.PlainText; text: root.intentLine(modelData) }
-                                LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; text: root.txStatus(modelData) }
-                                LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; font.pixelSize: 11
-                                            text: root.whenOf(modelData.time) }
-                                Item { Layout.fillWidth: true }
-                                LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; font.pixelSize: 10
-                                            text: root.shortId(modelData.txid) }
-                                LogosButton { text: txRow.open ? "Hide" : "Details"
-                                              onClicked: root.openTx = (root.openTx === modelData.txid ? "" : modelData.txid) }
+                                Flow {
+                                    spacing: Theme.spacing.small
+                                    LogosText { width: d.historyKindWidth; text: root.kindLabel(modelData.kind) }
+                                    LogosBadge { text: root.txIsTransparent(modelData) ? "Transparent" : "Shielded"
+                                                 color: root.txIsTransparent(modelData) ? Theme.palette.warning : Theme.palette.success }
+                                    LogosBadge { visible: root.zatOf(modelData.amountMadePublic) > 0; text: "Public amount"
+                                                 color: Theme.palette.warning }
+                                    LogosText { objectName: "historyIntent"; textFormat: Text.PlainText; text: root.intentLine(modelData)
+                                                width: Math.min(implicitWidth, parent.width); wrapMode: Text.Wrap }
+                                    LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; text: root.txStatus(modelData)
+                                                width: Math.min(implicitWidth, parent.width); wrapMode: Text.Wrap }
+                                    LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText
+                                                width: Math.min(implicitWidth, parent.width); wrapMode: Text.Wrap
+                                                text: root.whenOf(modelData.time) }
+                                }
+                                meta: [ LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText
+                                                    text: root.shortId(modelData.txid) } ]
+                                trailing: [ LogosButton { text: txRow.open ? "Hide" : "Details"
+                                                          onClicked: root.openTx = (root.openTx === modelData.txid ? "" : modelData.txid) } ]
                             }
                             GridLayout {
                                 visible: txRow.open && !txRow.header
-                                columns: 2; columnSpacing: 14; rowSpacing: 3
+                                columns: 2; columnSpacing: Theme.spacing.medium; rowSpacing: Theme.spacing.tiny
                                 Layout.fillWidth: true
-                                LogosText { text: "Status"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { textFormat: Text.PlainText; font.pixelSize: 11
+                                LogosText { text: "Status"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
+                                            Layout.fillWidth: true; wrapMode: Text.Wrap
                                             text: modelData.expired ? "Expired unmined"
                                                   : (modelData.pending ? ("Pending" + (modelData.expiryHeight ? ", expires at block " + root.fmtHeight(modelData.expiryHeight) : ""))
                                                      : ("Mined at block " + root.fmtHeight(modelData.height) + " · " + root.txStatus(modelData))) }
-                                LogosText { text: "Fee"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { textFormat: Text.PlainText; font.pixelSize: 11
+                                LogosText { text: "Fee"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
                                             text: modelData.fee !== null && modelData.fee !== undefined ? modelData.feeZec + " ZEC" : "—" }
-                                LogosText { text: "Pools"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { textFormat: Text.PlainText; font.pixelSize: 11
+                                LogosText { text: "Pools"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
+                                            Layout.fillWidth: true; wrapMode: Text.Wrap
                                             text: (modelData.pools || []).map(root.poolLabel).join(", ") || "—" }
                                 LogosText { visible: root.zatOf(modelData.amountMadePublic) > 0; text: "Made public"
-                                            color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { visible: root.zatOf(modelData.amountMadePublic) > 0; textFormat: Text.PlainText; font.pixelSize: 11
+                                            color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { visible: root.zatOf(modelData.amountMadePublic) > 0; textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
+                                            Layout.fillWidth: true; wrapMode: Text.Wrap
                                             color: Theme.palette.warning; text: modelData.amountMadePublicZec + " ZEC crossed pools" }
-                                LogosText { visible: (modelData.to || []).length > 0; text: "To"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { visible: (modelData.to || []).length > 0; textFormat: Text.PlainText; font.pixelSize: 11
+                                LogosText { visible: (modelData.to || []).length > 0; text: "To"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { visible: (modelData.to || []).length > 0; textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
                                             wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
                                             text: (modelData.to || []).map(function (t) {
                                                       return root.shortAddress(t.address || "") + " · " + root.poolLabel(t.pool) + " · " + t.amountZec + " ZEC"
                                                   }).join("\n") }
-                                LogosText { visible: (modelData.toSelf || []).length > 0; text: "To yourself"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { visible: (modelData.toSelf || []).length > 0; textFormat: Text.PlainText; font.pixelSize: 11
+                                LogosText { visible: (modelData.toSelf || []).length > 0; text: "To yourself"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { visible: (modelData.toSelf || []).length > 0; textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
                                             wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
                                             text: (modelData.toSelf || []).map(function (t) {
                                                       return root.shortAddress(t.address || "") + " · " + root.poolLabel(t.pool) + " · " + t.amountZec + " ZEC"
                                                   }).join("\n") }
-                                LogosText { visible: (modelData.from || []).length > 0; text: "From"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { visible: (modelData.from || []).length > 0; textFormat: Text.PlainText; font.pixelSize: 11
+                                LogosText { visible: (modelData.from || []).length > 0; text: "From"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { visible: (modelData.from || []).length > 0; textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
                                             wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
                                             text: (modelData.from || []).map(function (f) {
                                                       return root.shortAddress(f.address || "") + " · " + f.amountZec + " ZEC"
                                                              + (f.coins > 1 ? " in " + f.coins + " coins" : "")
                                                   }).join("\n") }
-                                LogosText { visible: (modelData.memos || []).length > 0; text: "Memo"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
-                                LogosText { visible: (modelData.memos || []).length > 0; textFormat: Text.PlainText; font.pixelSize: 11
+                                LogosText { visible: (modelData.memos || []).length > 0; text: "Memo"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
+                                LogosText { visible: (modelData.memos || []).length > 0; textFormat: Text.PlainText; font.pixelSize: Theme.typography.secondaryText
                                             wrapMode: Text.Wrap; Layout.fillWidth: true; text: (modelData.memos || []).join("\n") }
-                                LogosText { text: "Transaction ID"; color: Theme.palette.textTertiary; font.pixelSize: 11 }
+                                LogosText { text: "Transaction ID"; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText }
                                 LogosCopyableText { Layout.fillWidth: true; text: root.shortId(modelData.txid); copyText: modelData.txid
                                                     onCopied: root.notify("Transaction ID copied", "") }
                             }
@@ -2425,22 +2490,32 @@ Item {
                     width: settingsScroll.availableWidth - settingsScroll.effectiveScrollBarWidth
                     spacing: Theme.spacing.small
 
-                    LogosText { text: "Wallet"; font.pixelSize: 16 }
-                    LogosText { textFormat: Text.PlainText; color: Theme.palette.textSecondary
+                    LogosText { text: "Wallet"; font.pixelSize: Theme.typography.subtitleText }
+                    LogosText { textFormat: Text.PlainText; color: Theme.palette.textSecondary; Layout.fillWidth: true; wrapMode: Text.Wrap
                                 text: (status.name || "") + " · " + (status.network || "") + " · from block " + root.fmtHeight(status.birthdayHeight) }
-                    RowLayout {
-                        LogosText { text: "Password"; Layout.preferredWidth: 160; color: Theme.palette.textSecondary }
-                        LogosButton { objectName: "changePasswordButton"; text: "Change password…"
+                    // A label and its button; the button goes under the label when they don't fit side by side.
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText { text: "Password"; width: d.settingsLabelWidth; height: changePasswordButton.height
+                                    verticalAlignment: Text.AlignVCenter; color: Theme.palette.textSecondary }
+                        LogosButton { id: changePasswordButton; objectName: "changePasswordButton"; text: "Change password…"
                                       enabled: root.ready && !root.busy; onClicked: changePasswordSheet.open() }
                     }
-                    RowLayout {
-                        LogosText { text: "Recovery phrase"; Layout.preferredWidth: 160; color: Theme.palette.textSecondary }
-                        LogosButton { objectName: "revealSeedButton"; text: "Show recovery phrase…"
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText { text: "Recovery phrase"; width: d.settingsLabelWidth; height: revealSeedButton.height
+                                    verticalAlignment: Text.AlignVCenter; color: Theme.palette.textSecondary }
+                        LogosButton { id: revealSeedButton; objectName: "revealSeedButton"; text: "Show recovery phrase…"
                                       enabled: root.ready; onClicked: revealSheet.open() }
                     }
-                    RowLayout {
-                        LogosText { text: "Viewing key"; Layout.preferredWidth: 160; color: Theme.palette.textSecondary }
-                        LogosButton { objectName: "exportViewingKeyButton"; text: "Export viewing key…"
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText { text: "Viewing key"; width: d.settingsLabelWidth; height: exportViewingKeyButton.height
+                                    verticalAlignment: Text.AlignVCenter; color: Theme.palette.textSecondary }
+                        LogosButton { id: exportViewingKeyButton; objectName: "exportViewingKeyButton"; text: "Export viewing key…"
                                       enabled: root.ready; onClicked: exportKeySheet.open() }
                     }
 
@@ -2486,7 +2561,7 @@ Item {
                         }
                     }
 
-                    LogosText { text: "Network"; font.pixelSize: 16; Layout.topMargin: Theme.spacing.medium }
+                    LogosText { text: "Network"; font.pixelSize: Theme.typography.subtitleText; Layout.topMargin: Theme.spacing.medium }
                     Loader {
                         Layout.fillWidth: true
                         active: root.walletOpen
@@ -2517,7 +2592,22 @@ Item {
     }
 
     // One "Use Tor for" option: label and tags; what happens, pros and cons behind its "i" when `detailed`.
-    component TorUseOption: RowLayout {
+    // A radio whose label wraps in a narrow column.
+    component Radio: LogosRadioButton { labelItem.wrapMode: Text.Wrap }
+    // A radio's tag and "i", kept together and centred on a radio's line, beside it or on the next.
+    component Tags: Item {
+        id: tags
+        default property alias items: tagRow.data
+        // The radio's height, so they sit on its line.
+        property real line: 0
+        width: tagRow.implicitWidth
+        height: Math.max(tagRow.implicitHeight, line)
+        visible: tagRow.implicitWidth > 0
+        Row { id: tagRow; anchors.verticalCenter: parent.verticalCenter; spacing: Theme.spacing.small }
+    }
+
+    // The radio, then its tag and "i" beside it; they go onto the next line when they don't fit.
+    component TorUseOption: Flow {
         id: opt
         property var mode: ({})
         property bool selected: false
@@ -2527,18 +2617,20 @@ Item {
         property string prefix: ""
         signal picked()
         spacing: Theme.spacing.small
-        LogosRadioButton { objectName: opt.prefix + "_" + opt.mode.key; text: opt.mode.label; enabled: opt.choosable
-                           checkable: false; autoExclusive: false; checked: opt.selected; onClicked: opt.picked() }
-        LogosBadge { objectName: opt.prefix + "Recommended_" + opt.mode.key; visible: opt.mode.key === "identifying"
-                     text: "Recommended"; color: Theme.palette.success }
-        ChoiceInfo {
-            objectName: opt.prefix + "Info_" + opt.mode.key
-            visible: opt.detailed
-            title: opt.mode.label || ""
-            lines: [["What happens", "Happens_", opt.mode.happens], ["Pros", "Pros_", opt.mode.pros], ["Cons", "Cons_", opt.mode.cons]]
-                   .map(function (l) { return { name: opt.prefix + l[1] + opt.mode.key, text: "<b>" + l[0] + ":</b> " + (l[2] || "") } })
+        Radio { id: optRadio; objectName: opt.prefix + "_" + opt.mode.key; text: opt.mode.label; enabled: opt.choosable; width: Math.min(implicitWidth, opt.width)
+                checkable: false; autoExclusive: false; checked: opt.selected; onClicked: opt.picked() }
+        Tags {
+            line: optRadio.height
+            LogosBadge { objectName: opt.prefix + "Recommended_" + opt.mode.key; visible: opt.mode.key === "identifying"
+                         text: "Recommended"; color: Theme.palette.success }
+            ChoiceInfo {
+                objectName: opt.prefix + "Info_" + opt.mode.key
+                visible: opt.detailed
+                title: opt.mode.label || ""
+                lines: [["What happens", "Happens_", opt.mode.happens], ["Pros", "Pros_", opt.mode.pros], ["Cons", "Cons_", opt.mode.cons]]
+                       .map(function (l) { return { name: opt.prefix + l[1] + opt.mode.key, text: "<b>" + l[0] + ":</b> " + (l[2] || "") } })
+            }
         }
-        Item { Layout.fillWidth: true }
     }
 
     // One option of a radio group: the radio is the state; `note` under it, `info` behind its "i".
@@ -2555,15 +2647,20 @@ Item {
         property bool selected: false
         signal picked()
         spacing: 2
-        RowLayout {
+        Flow {
+            id: choiceRow
+            Layout.fillWidth: true
             spacing: Theme.spacing.small
-            LogosRadioButton { objectName: choice.name; text: choice.label; enabled: choice.choosable
-                               checkable: false; autoExclusive: false; checked: choice.selected; onClicked: choice.picked() }
-            LogosBadge { objectName: choice.name + "Badge"; visible: choice.badge !== ""; text: choice.badge; color: Theme.palette.success }
-            ChoiceInfo { objectName: choice.name + "Info"; visible: choice.info !== ""; title: choice.label
-                         lines: [{ name: choice.infoName, text: choice.info }] }
+            Radio { id: choiceRadio; objectName: choice.name; text: choice.label; enabled: choice.choosable; width: Math.min(implicitWidth, choiceRow.width)
+                    checkable: false; autoExclusive: false; checked: choice.selected; onClicked: choice.picked() }
+            Tags {
+                line: choiceRadio.height
+                LogosBadge { objectName: choice.name + "Badge"; visible: choice.badge !== ""; text: choice.badge; color: Theme.palette.success }
+                ChoiceInfo { objectName: choice.name + "Info"; visible: choice.info !== ""; title: choice.label
+                             lines: [{ name: choice.infoName, text: choice.info }] }
+            }
         }
-        LogosText { visible: choice.note !== ""; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.leftMargin: 30
+        LogosText { visible: choice.note !== ""; Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.leftMargin: d.choiceIndent
                     wrapMode: Text.Wrap; color: Theme.palette.textSecondary; text: choice.note }
     }
 
@@ -2591,17 +2688,18 @@ Item {
         signal manage()
         spacing: Theme.spacing.tiny
         LogosText { text: "Which Tor"; font.weight: Theme.typography.weightMedium }
-        RowLayout {
+        LogosItemLayout {
             Layout.fillWidth: true
             spacing: Theme.spacing.small
-            LogosRadioButton { objectName: which.prefix + "TorBuiltIn"; text: "The Tor that comes with Logos"
-                               enabled: which.ready && !which.locked; checkable: false; autoExclusive: false
-                               checked: !which.ownChosen; onClicked: if (which.ownChosen) which.pickBuiltIn() }
-            LogosBadge { objectName: which.prefix + "TorChip"; visible: !which.ownChosen && which.tor !== null
-                         text: which.torText; color: which.torTint }
-            Item { Layout.fillWidth: true }
-            LogosLink { objectName: which.prefix + "ManageTor"; visible: !which.ownChosen; text: "Manage Tor…"; underline: false
-                        onActivated: which.manage() }
+            // The line's content fills it: held at its own width, the rest of the line takes no taps.
+            Radio { objectName: which.prefix + "TorBuiltIn"; text: "The Tor that comes with Logos"
+                    Layout.maximumWidth: Math.ceil(implicitWidth)
+                    enabled: which.ready && !which.locked; checkable: false; autoExclusive: false
+                    checked: !which.ownChosen; onClicked: if (which.ownChosen) which.pickBuiltIn() }
+            meta: [ LogosBadge { objectName: which.prefix + "TorChip"; visible: !which.ownChosen && which.tor !== null
+                                 text: which.torText; color: which.torTint } ]
+            trailing: [ LogosLink { objectName: which.prefix + "ManageTor"; visible: !which.ownChosen; text: "Manage Tor…"; underline: false
+                                    onActivated: which.manage() } ]
         }
         LogosText { visible: !which.ownChosen && which.manageNote !== ""; Layout.fillWidth: true; textFormat: Text.PlainText
                     wrapMode: Text.Wrap; color: Theme.palette.error; text: which.manageNote }
@@ -2619,12 +2717,12 @@ Item {
             message: shown ? (which.tor.detail ? which.tor.detail + ". " : "") + which.waiting + " The app keeps trying. "
                              + "If Tor is blocked on this network, use your own Tor with a bridge." + (which.hint ? " " + which.hint : "") : ""
         }
-        LogosRadioButton { objectName: which.prefix + "TorOwn"; text: "Your own Tor"
-                           enabled: which.ready && !which.locked; checkable: false; autoExclusive: false
-                           checked: which.ownChosen; onClicked: if (!which.ownChosen) which.pickOwn() }
+        Radio { objectName: which.prefix + "TorOwn"; text: "Your own Tor"
+                enabled: which.ready && !which.locked; checkable: false; autoExclusive: false
+                checked: which.ownChosen; onClicked: if (!which.ownChosen) which.pickOwn() }
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 30
+            Layout.leftMargin: d.choiceIndent
             visible: which.ownChosen
             spacing: Theme.spacing.tiny
             LogosText { Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap; color: Theme.palette.textSecondary
@@ -2656,12 +2754,14 @@ Item {
 
     // ── QR codes: rectangles from a qrcodegen matrix (the sandbox refuses data: URIs and Canvas) ──
     function parseQr(s) { try { return s ? JSON.parse(s) : null } catch (e) { return null } }
-    // A contrast target, not a themed surface: the two literal colours stay literal.
+    // A contrast target, not a themed surface: black on white in every theme.
     component QrMatrix: Rectangle {
         id: qrBox
         property var qr: null
         readonly property int quiet: 4
-        readonly property int cell: qr ? Math.max(1, Math.floor(264 / (qr.size + quiet * 2))) : 0
+        // At most 264 px, and never wider than the column it sits in.
+        readonly property real side: Math.min(264, parent ? parent.width : 264)
+        readonly property int cell: qr ? Math.max(1, Math.floor(side / (qr.size + quiet * 2))) : 0
         function runs(q) {
             const out = []
             for (let y = 0; y < q.size; y++) {
@@ -2676,7 +2776,7 @@ Item {
             return out
         }
         visible: !!qr
-        color: "#ffffff"
+        color: Theme.colors.white
         Layout.preferredWidth: qr ? cell * (qr.size + quiet * 2) : 0
         Layout.preferredHeight: Layout.preferredWidth
         Repeater {
@@ -2687,7 +2787,7 @@ Item {
                 y: (modelData[1] + qrBox.quiet) * qrBox.cell
                 width: modelData[2] * qrBox.cell
                 height: qrBox.cell
-                color: "#000000"
+                color: Theme.colors.black
             }
         }
     }
@@ -2699,7 +2799,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.spacing.large
-        width: Math.min(parent.width - 40, 480)
+        width: Math.min(parent.width - 2 * Theme.pageMargin(parent.width), 480)
         severity: LogosNotice.Success
     }
 
@@ -2712,147 +2812,145 @@ Item {
         objectName: "reviewSheet"
         title: root.preview && root.preview.migrateNow ? "Review moving Orchard funds now"
                : root.preview && root.preview.shielding ? "Review shielding" : "Review send"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 680)
+        preferredWidth: 680
         closePolicy: Popup.NoAutoClose
-        contentItem: ScrollView {
-            id: reviewScroll
-            clip: true
-            contentWidth: availableWidth
-            implicitHeight: Math.min(reviewCol.implicitHeight, Math.max(200, root.height - 240))
+        // The sheet's body scrolls; its buttons stay in view below it.
+        body: ColumnLayout {
+            id: reviewCol
+            // Clear of the sheet's scroll bar, which is drawn over the body.
+            Layout.rightMargin: reviewSheet.scrollViewItem.effectiveScrollBarWidth
+            spacing: Theme.spacing.small
+
+            LogosStageLane {
+                objectName: "sendStageLane"
+                Layout.fillWidth: true
+                currentIndex: root.sendStage()
+                busy: root.send.state === "preparing" || root.send.state === "signing"
+                failed: ["failed", "expired", "cancelled", "unknown"].indexOf(root.send.state) >= 0
+                stages: [
+                    LogosStage { label: "Prepare"; busyLabel: "Preparing…" },
+                    LogosStage { label: "Review" },
+                    LogosStage { label: "Sign and send"; busyLabel: "Signing…" },
+                    LogosStage { label: "Sent" }
+                ]
+            }
+            LogosText {
+                objectName: "sendRequestedBy"
+                visible: !!root.send.requester && !d.ownSend
+                textFormat: Text.PlainText
+                color: Theme.palette.warning
+                text: "Requested by " + (root.send.requester || "")
+            }
+            LogosText { visible: root.send.state === "preparing"; color: Theme.palette.textSecondary
+                        text: "Building the transaction…" }
+
             ColumnLayout {
-                id: reviewCol
-                width: reviewScroll.availableWidth - reviewScroll.effectiveScrollBarWidth
+                visible: !!root.preview
+                Layout.fillWidth: true
                 spacing: Theme.spacing.small
 
-                LogosStageLane {
-                    objectName: "sendStageLane"
-                    Layout.fillWidth: true
-                    currentIndex: root.sendStage()
-                    busy: root.send.state === "preparing" || root.send.state === "signing"
-                    failed: ["failed", "expired", "cancelled", "unknown"].indexOf(root.send.state) >= 0
-                    stages: [
-                        LogosStage { label: "Prepare"; busyLabel: "Preparing…" },
-                        LogosStage { label: "Review" },
-                        LogosStage { label: "Sign and send"; busyLabel: "Signing…" },
-                        LogosStage { label: "Sent" }
-                    ]
+                LogosText {
+                    visible: !!root.preview && !!root.preview.shielding
+                    Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
+                    text: "From " + (root.shieldingFrom || "a transparent address") + " into your shielded balance: "
+                          + (root.preview ? root.preview.changeTotalZec : "") + " ZEC"
                 }
                 LogosText {
-                    objectName: "sendRequestedBy"
-                    visible: !!root.send.requester && !d.ownSend
-                    textFormat: Text.PlainText
-                    color: Theme.palette.warning
-                    text: "Requested by " + (root.send.requester || "")
+                    objectName: "reviewMigrateNow"
+                    visible: !!root.preview && !!root.preview.migrateNow
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: "From Orchard into your shielded balance, in one transaction: "
+                          + (root.preview ? root.preview.amountMadePublicZec : "") + " ZEC"
                 }
-                LogosText { visible: root.send.state === "preparing"; color: Theme.palette.textSecondary
-                            text: "Building the transaction…" }
-
-                ColumnLayout {
-                    visible: !!root.preview
-                    Layout.fillWidth: true
-                    spacing: Theme.spacing.small
-
-                    LogosText {
-                        visible: !!root.preview && !!root.preview.shielding
-                        Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
-                        text: "From " + (root.shieldingFrom || "a transparent address") + " into your shielded balance: "
-                              + (root.preview ? root.preview.changeTotalZec : "") + " ZEC"
-                    }
-                    LogosText {
-                        objectName: "reviewMigrateNow"
-                        visible: !!root.preview && !!root.preview.migrateNow
-                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                        text: "From Orchard into your shielded balance, in one transaction: "
-                              + (root.preview ? root.preview.amountMadePublicZec : "") + " ZEC"
-                    }
-                    Repeater {
-                        // Moving now pays the wallet's own address, said above instead.
-                        model: root.preview && !root.preview.migrateNow ? (root.preview.recipients || []) : []
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 2
-                            RowLayout {
-                                Layout.fillWidth: true
-                                LogosBadge { text: root.poolLabel(modelData.pool)
-                                             color: modelData.pool === "transparent" ? Theme.palette.warning : Theme.palette.success }
-                                LogosText { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
-                                            font.pixelSize: 12; text: modelData.address }
-                                LogosText { textFormat: Text.PlainText; font.weight: Font.Bold; text: modelData.amountZec + " ZEC" }
-                            }
-                            LogosText { visible: !!modelData.memo; Layout.fillWidth: true; wrapMode: Text.Wrap
-                                        textFormat: Text.PlainText; color: Theme.palette.textSecondary
-                                        text: "Memo: " + (modelData.memo || "") }
-                        }
-                    }
-                    GridLayout {
-                        columns: 2; columnSpacing: 14; rowSpacing: 3
-                        Layout.fillWidth: true
-                        LogosText { text: "Fee"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "reviewFee"; textFormat: Text.PlainText
-                                    text: root.preview ? root.preview.feeZec + " ZEC" : "" }
-                        LogosText { visible: !root.preview || !root.preview.shielding; text: "Spent from"; color: Theme.palette.textTertiary }
-                        LogosText { visible: !root.preview || !root.preview.shielding; textFormat: Text.PlainText; text: root.spentFromLine() }
-                        LogosText { text: "Change"; color: Theme.palette.textTertiary }
-                        LogosText { textFormat: Text.PlainText; text: root.changeLine() }
-                        LogosText { text: "Expires"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "reviewExpiry"; textFormat: Text.PlainText
-                                    text: root.preview ? "at block " + root.fmtHeight(root.preview.expiryHeight) + " if not mined by then" : "" }
-                    }
-                    LogosNotice {
-                        objectName: "reviewUneconomicNotice"
-                        Layout.fillWidth: true
-                        severity: LogosNotice.Warning
-                        title: "Too small to spend"
-                        shown: !!root.preview && (root.preview.recipients || []).some(function (r) { return r.uneconomic === true })
-                        message: "A transparent payment of 0.00005 ZEC or less costs more in fees to spend than it is worth, so "
-                                 + "wallets, this one included, leave it out of their balance. Its recipient cannot use it."
-                    }
-                    LogosNotice {
-                        objectName: "reviewPublicNotice"
-                        Layout.fillWidth: true
-                        severity: LogosNotice.Warning
-                        title: "Becomes public"
-                        shown: root.publicLines().length > 0
-                        message: root.publicLines().join("\n")
-                    }
-                    LogosText {
-                        objectName: "reviewCountdown"
-                        visible: root.send.state === "previewed"
-                        color: root.ttl > 0 && root.ttl <= 20 ? Theme.palette.warning : Theme.palette.textSecondary
-                        text: root.ttl > 0 ? "Approve within " + root.ttl + " s, or review it again." : "This preview has expired."
-                    }
-                }
-
-                LogosText { visible: root.send.state === "signing"; Layout.fillWidth: true; wrapMode: Text.Wrap
-                            color: Theme.palette.textSecondary
-                            text: "Proving and signing, then broadcasting over Tor. This takes a few seconds." }
                 Repeater {
-                    model: root.send.result && Array.isArray(root.send.result.transactions) ? root.send.result.transactions : []
-                    RowLayout {
+                    // Moving now pays the wallet's own address, said above instead.
+                    model: root.preview && !root.preview.migrateNow ? (root.preview.recipients || []) : []
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        LogosBadge { text: modelData.accepted ? "Accepted" : "Refused"
-                                     color: modelData.accepted ? Theme.palette.success : Theme.palette.error }
-                        LogosCopyableText { Layout.fillWidth: true; text: root.shortId(modelData.txid); copyText: modelData.txid || ""
-                                            onCopied: root.notify("Transaction ID copied", "") }
-                        LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; font.pixelSize: 11
-                                    text: (modelData.server || "") + (modelData.error ? " · " + modelData.error : "") }
+                        spacing: 2
+                        RowLayout {
+                            Layout.fillWidth: true
+                            LogosBadge { text: root.poolLabel(modelData.pool)
+                                         color: modelData.pool === "transparent" ? Theme.palette.warning : Theme.palette.success }
+                            LogosText { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText
+                                        font.pixelSize: Theme.typography.secondaryText; text: modelData.address }
+                            LogosText { textFormat: Text.PlainText; font.weight: Font.Bold; text: modelData.amountZec + " ZEC" }
+                        }
+                        LogosText { visible: !!modelData.memo; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                    textFormat: Text.PlainText; color: Theme.palette.textSecondary
+                                    text: "Memo: " + (modelData.memo || "") }
                     }
+                }
+                GridLayout {
+                    columns: 2; columnSpacing: Theme.spacing.medium; rowSpacing: Theme.spacing.tiny
+                    Layout.fillWidth: true
+                    LogosText { text: "Fee"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "reviewFee"; textFormat: Text.PlainText
+                                text: root.preview ? root.preview.feeZec + " ZEC" : "" }
+                    LogosText { visible: !root.preview || !root.preview.shielding; text: "Spent from"; color: Theme.palette.textTertiary }
+                    LogosText { visible: !root.preview || !root.preview.shielding; textFormat: Text.PlainText; text: root.spentFromLine()
+                                Layout.fillWidth: true; wrapMode: Text.Wrap }
+                    LogosText { text: "Change"; color: Theme.palette.textTertiary }
+                    LogosText { textFormat: Text.PlainText; text: root.changeLine(); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                    LogosText { text: "Expires"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "reviewExpiry"; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: root.preview ? "at block " + root.fmtHeight(root.preview.expiryHeight) + " if not mined by then" : "" }
                 }
                 LogosNotice {
-                    objectName: "reviewMixedPools"
+                    objectName: "reviewUneconomicNotice"
                     Layout.fillWidth: true
                     severity: LogosNotice.Warning
-                    shown: root.needsMixedPools && !d.ownSend
-                    message: "No single pool can pay this. The app that asked must allow paying from several pools, which makes amounts public."
+                    title: "Too small to spend"
+                    shown: !!root.preview && (root.preview.recipients || []).some(function (r) { return r.uneconomic === true })
+                    message: "A transparent payment of 0.00005 ZEC or less costs more in fees to spend than it is worth, so "
+                             + "wallets, this one included, leave it out of their balance. Its recipient cannot use it."
                 }
                 LogosNotice {
-                    objectName: "reviewError"
+                    objectName: "reviewPublicNotice"
                     Layout.fillWidth: true
-                    severity: LogosNotice.Error
-                    shown: message.length > 0
-                    message: root.ready ? backend.sendError : ""
+                    severity: LogosNotice.Warning
+                    title: "Becomes public"
+                    shown: root.publicLines().length > 0
+                    message: root.publicLines().join("\n")
                 }
+                LogosText {
+                    objectName: "reviewCountdown"
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    visible: root.send.state === "previewed"
+                    color: root.ttl > 0 && root.ttl <= 20 ? Theme.palette.warning : Theme.palette.textSecondary
+                    text: root.ttl > 0 ? "Approve within " + root.ttl + " s, or review it again." : "This preview has expired."
+                }
+            }
+
+            LogosText { visible: root.send.state === "signing"; Layout.fillWidth: true; wrapMode: Text.Wrap
+                        color: Theme.palette.textSecondary
+                        text: "Proving and signing, then broadcasting over Tor. This takes a few seconds." }
+            Repeater {
+                model: root.send.result && Array.isArray(root.send.result.transactions) ? root.send.result.transactions : []
+                RowLayout {
+                    Layout.fillWidth: true
+                    LogosBadge { text: modelData.accepted ? "Accepted" : "Refused"
+                                 color: modelData.accepted ? Theme.palette.success : Theme.palette.error }
+                    LogosCopyableText { Layout.fillWidth: true; text: root.shortId(modelData.txid); copyText: modelData.txid || ""
+                                        onCopied: root.notify("Transaction ID copied", "") }
+                    LogosText { textFormat: Text.PlainText; color: Theme.palette.textTertiary; font.pixelSize: Theme.typography.secondaryText
+                                text: (modelData.server || "") + (modelData.error ? " · " + modelData.error : "") }
+                }
+            }
+            LogosNotice {
+                objectName: "reviewMixedPools"
+                Layout.fillWidth: true
+                severity: LogosNotice.Warning
+                shown: root.needsMixedPools && !d.ownSend
+                message: "No single pool can pay this. The app that asked must allow paying from several pools, which makes amounts public."
+            }
+            LogosNotice {
+                objectName: "reviewError"
+                Layout.fillWidth: true
+                severity: LogosNotice.Error
+                shown: message.length > 0
+                message: root.ready ? backend.sendError : ""
             }
         }
         leftActions: [
@@ -2866,7 +2964,10 @@ Item {
             LogosButton { objectName: "approveSendButton"; text: "Approve…"; variant: LogosButton.Variant.Primary
                           visible: root.send.state === "previewed"; enabled: root.ttl > 0
                           onClicked: { root.approveMode = "send"; approveSheet.open() } },
-            LogosButton { objectName: "doneSendButton"; text: "Done"; visible: root.sendSettled && !(root.needsMixedPools && d.ownSend)
+            // Kept, not hidden, while the question about pools is open over it: an empty footer would
+            // collapse and move the sheet.
+            LogosButton { objectName: "doneSendButton"; text: "Done"; visible: root.sendSettled
+                          enabled: !(root.needsMixedPools && d.ownSend)
                           onClicked: root.finishSend() }
         ]
     }
@@ -2875,10 +2976,9 @@ Item {
         id: approveSheet
         objectName: "approveSheet"
         title: "Approve with your password"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 520)
+        preferredWidth: 520
         onClosed: approvePw.text = ""
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosText { Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
                         text: root.approveMode === "migration" ? root.migrationApproveSummary() : root.approveSummary() }
@@ -2893,25 +2993,25 @@ Item {
             }
             LogosText { visible: root.approveMode === "send" && root.ttl === 0; color: Theme.palette.error
                         text: "The preview expired. Cancel and review again." }
-            LogosButton {
-                id: approveConfirm
-                objectName: "approveConfirm"
-                text: root.approveMode === "migration" ? "Approve and sign the run"
-                      : (root.preview && root.preview.migrateNow ? "Approve and move"
-                         : root.preview && root.preview.shielding ? "Approve and shield" : "Approve and send")
-                variant: LogosButton.Variant.Primary
-                enabled: root.ready && approvePw.text !== ""
-                         && (root.approveMode === "migration"
-                             ? (!!root.plan && root.plan.crossesNu7 !== true && root.migrationJob === "")
-                             : (root.send.state === "previewed" && root.ttl > 0))
-                onClicked: {
-                    if (root.approveMode === "migration") backend.approveMigration(approvePw.text)
-                    else backend.approveSend(approvePw.text)
-                    approvePw.text = ""
-                    approveSheet.close()
-                }
-            }
         }
+        rightActions: [ LogosButton {
+            id: approveConfirm
+            objectName: "approveConfirm"
+            text: root.approveMode === "migration" ? "Approve and sign the run"
+                  : (root.preview && root.preview.migrateNow ? "Approve and move"
+                     : root.preview && root.preview.shielding ? "Approve and shield" : "Approve and send")
+            variant: LogosButton.Variant.Primary
+            enabled: root.ready && approvePw.text !== ""
+                     && (root.approveMode === "migration"
+                         ? (!!root.plan && root.plan.crossesNu7 !== true && root.migrationJob === "")
+                         : (root.send.state === "previewed" && root.ttl > 0))
+            onClicked: {
+                if (root.approveMode === "migration") backend.approveMigration(approvePw.text)
+                else backend.approveSend(approvePw.text)
+                approvePw.text = ""
+                approveSheet.close()
+            }
+        } ]
     }
 
     // The review of a migration plan: what moves, what becomes public, how many transactions and
@@ -2920,103 +3020,100 @@ Item {
         id: migrationReview
         objectName: "migrationReviewSheet"
         title: "Move Orchard funds privately"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 720)
+        preferredWidth: 720
         closePolicy: Popup.NoAutoClose
-        contentItem: ScrollView {
-            id: migrationScroll
-            clip: true
-            contentWidth: availableWidth
-            implicitHeight: Math.min(migrationCol.implicitHeight, Math.max(240, root.height - 240))
+        // The sheet's body scrolls; its buttons stay in view below it.
+        body: ColumnLayout {
+            id: migrationCol
+            // Clear of the sheet's scroll bar, which is drawn over the body.
+            Layout.rightMargin: migrationReview.scrollViewItem.effectiveScrollBarWidth
+            spacing: Theme.spacing.small
+
+            LogosText { visible: !root.plan && root.migrationJob === "plan"; color: Theme.palette.textSecondary
+                        text: "Planning the migration…" }
             ColumnLayout {
-                id: migrationCol
-                width: migrationScroll.availableWidth - migrationScroll.effectiveScrollBarWidth
+                visible: !!root.plan
+                Layout.fillWidth: true
                 spacing: Theme.spacing.small
 
-                LogosText { visible: !root.plan && root.migrationJob === "plan"; color: Theme.palette.textSecondary
-                            text: "Planning the migration…" }
-                ColumnLayout {
-                    visible: !!root.plan
+                LogosNotice {
+                    objectName: "migrationPublicNotice"
                     Layout.fillWidth: true
-                    spacing: Theme.spacing.small
-
-                    LogosNotice {
-                        objectName: "migrationPublicNotice"
-                        Layout.fillWidth: true
-                        severity: LogosNotice.Warning
-                        title: "These amounts become public"
-                        message: "ZIP 318 moves Orchard funds as fixed denominations, the same ones every migrating wallet uses: "
-                                 + (root.plan ? (root.plan.amountsMadePublicZec || []).join(", ") : "") + " ZEC. "
-                                 + "Each amount is visible on-chain as it moves; who owns it is not."
-                    }
-                    GridLayout {
-                        columns: 2; columnSpacing: 14; rowSpacing: 3
-                        Layout.fillWidth: true
-                        LogosText { text: "Moves"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "migrationMoves"; textFormat: Text.PlainText
-                                    text: root.plan ? root.plan.migratingZec + " ZEC into your shielded balance" : "" }
-                        LogosText { visible: root.remainderLine() !== ""; text: "Stays in Orchard"; color: Theme.palette.textTertiary }
-                        LogosText { visible: root.remainderLine() !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap
-                                    textFormat: Text.PlainText; text: root.remainderLine() }
-                        LogosText { text: "Transactions"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "migrationTransactions"; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                                    text: root.plan ? (root.zatOf(root.plan.preparationTransactions) + " to prepare, then "
-                                                       + root.zatOf(root.plan.transfers) + " transfers: "
-                                                       + (root.zatOf(root.plan.preparationTransactions) + root.zatOf(root.plan.transfers))
-                                                       + " in all") : "" }
-                        LogosText { text: "Fees"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "migrationFees"; textFormat: Text.PlainText
-                                    text: root.plan ? root.plan.feeTotalZec + " ZEC in all, paid from the Orchard funds" : "" }
-                        LogosText { text: "First transfer"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "migrationFirst"; textFormat: Text.PlainText
-                                    text: root.plan ? root.whenText(root.plan.firstBroadcast) : "" }
-                        LogosText { text: "Last transfer"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "migrationLast"; textFormat: Text.PlainText
-                                    text: root.plan ? root.whenText(root.plan.lastBroadcast) : "" }
-                        LogosText { text: "Signed until"; color: Theme.palette.textTertiary }
-                        LogosText { objectName: "migrationExpires"; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                                    text: root.plan ? root.whenText(root.plan.expiresAt)
-                                                      + ". A transfer not sent by then needs your approval again." : "" }
-                        LogosText { text: "Plan"; color: Theme.palette.textTertiary }
-                        LogosText { textFormat: Text.PlainText; color: Theme.palette.textSecondary
-                                    text: root.plan ? root.shortId(root.plan.digest) + " · valid for about an hour" : "" }
-                    }
-                    LogosNotice {
-                        objectName: "migrationNu7Notice"
-                        Layout.fillWidth: true
-                        severity: LogosNotice.Error
-                        shown: !!root.plan && root.plan.crossesNu7 === true
-                        title: "NU7 activates during this run"
-                        message: "It would still be broadcasting at block " + root.fmtHeight(root.plan ? root.plan.nu7Height : null)
-                                 + ", when NU7 activates, and transactions signed now would not be valid after it. "
-                                 + "Start the migration after the upgrade."
-                    }
+                    severity: LogosNotice.Warning
+                    title: "These amounts become public"
+                    message: "ZIP 318 moves Orchard funds as fixed denominations, the same ones every migrating wallet uses: "
+                             + (root.plan ? (root.plan.amountsMadePublicZec || []).join(", ") : "") + " ZEC. "
+                             + "Each amount is visible on-chain as it moves; who owns it is not."
+                }
+                GridLayout {
+                    columns: 2; columnSpacing: Theme.spacing.medium; rowSpacing: Theme.spacing.tiny
+                    Layout.fillWidth: true
+                    LogosText { text: "Moves"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "migrationMoves"; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: root.plan ? root.plan.migratingZec + " ZEC into your shielded balance" : "" }
+                    LogosText { visible: root.remainderLine() !== ""; text: "Stays in Orchard"; color: Theme.palette.textTertiary }
+                    LogosText { visible: root.remainderLine() !== ""; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                textFormat: Text.PlainText; text: root.remainderLine() }
+                    LogosText { text: "Transactions"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "migrationTransactions"; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                                text: root.plan ? (root.zatOf(root.plan.preparationTransactions) + " to prepare, then "
+                                                   + root.zatOf(root.plan.transfers) + " transfers: "
+                                                   + (root.zatOf(root.plan.preparationTransactions) + root.zatOf(root.plan.transfers))
+                                                   + " in all") : "" }
+                    LogosText { text: "Fees"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "migrationFees"; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: root.plan ? root.plan.feeTotalZec + " ZEC in all, paid from the Orchard funds" : "" }
+                    LogosText { text: "First transfer"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "migrationFirst"; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: root.plan ? root.whenText(root.plan.firstBroadcast) : "" }
+                    LogosText { text: "Last transfer"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "migrationLast"; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: root.plan ? root.whenText(root.plan.lastBroadcast) : "" }
+                    LogosText { text: "Signed until"; color: Theme.palette.textTertiary }
+                    LogosText { objectName: "migrationExpires"; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                                text: root.plan ? root.whenText(root.plan.expiresAt)
+                                                  + ". A transfer not sent by then needs your approval again." : "" }
+                    LogosText { text: "Plan"; color: Theme.palette.textTertiary }
+                    LogosText { textFormat: Text.PlainText; color: Theme.palette.textSecondary; Layout.fillWidth: true; wrapMode: Text.Wrap
+                                text: root.plan ? root.shortId(root.plan.digest) + " · valid for about an hour" : "" }
+                }
+                LogosNotice {
+                    objectName: "migrationNu7Notice"
+                    Layout.fillWidth: true
+                    severity: LogosNotice.Error
+                    shown: !!root.plan && root.plan.crossesNu7 === true
+                    title: "NU7 activates during this run"
+                    message: "It would still be broadcasting at block " + root.fmtHeight(root.plan ? root.plan.nu7Height : null)
+                             + ", when NU7 activates, and transactions signed now would not be valid after it. "
+                             + "Start the migration after the upgrade."
+                }
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: Theme.palette.textSecondary
+                    text: "Approving signs every transaction of this run now. The wallet then broadcasts them on schedule, "
+                          + "over Tor, only while it is open and synced. Pause and Cancel stay available."
+                }
+                LogosText { text: "Schedule"; font.pixelSize: Theme.typography.subtitleText; Layout.topMargin: Theme.spacing.small }
+                Repeater {
+                    model: root.plan ? (root.plan.schedule || []) : []
                     LogosText {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        font.pixelSize: Theme.typography.secondaryText
                         color: Theme.palette.textSecondary
-                        text: "Approving signs every transaction of this run now. The wallet then broadcasts them on schedule, "
-                              + "over Tor, only while it is open and synced. Pause and Cancel stay available."
-                    }
-                    LogosText { text: "Schedule"; font.pixelSize: 15; Layout.topMargin: Theme.spacing.small }
-                    Repeater {
-                        model: root.plan ? (root.plan.schedule || []) : []
-                        LogosText {
-                            textFormat: Text.PlainText
-                            font.pixelSize: 12
-                            color: Theme.palette.textSecondary
-                            text: "#" + (index + 1) + " · " + root.whenText(modelData.broadcastHeight)
-                                  + " · expires at block " + root.fmtHeight(modelData.expiryHeight)
-                        }
+                        text: "#" + (index + 1) + " · " + root.whenText(modelData.broadcastHeight)
+                              + " · expires at block " + root.fmtHeight(modelData.expiryHeight)
                     }
                 }
-                LogosNotice {
-                    objectName: "migrationReviewError"
-                    Layout.fillWidth: true
-                    severity: LogosNotice.Error
-                    shown: message.length > 0
-                    message: root.migrationError
-                }
+            }
+            LogosNotice {
+                objectName: "migrationReviewError"
+                Layout.fillWidth: true
+                severity: LogosNotice.Error
+                shown: message.length > 0
+                message: root.migrationError
             }
         }
         leftActions: [
@@ -3040,8 +3137,7 @@ Item {
         id: cancelMigrationSheet
         objectName: "cancelMigrationSheet"
         title: "Cancel the migration?"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: 560
         message: "Cancelling stops the run, releases the Orchard notes it reserved and deletes its unbroadcast "
                  + "transactions. Transfers already sent may still confirm. What stays in Orchard can move in a new run."
         leftActions: [ LogosButton { text: "Keep migrating"; onClicked: cancelMigrationSheet.close() } ]
@@ -3056,8 +3152,7 @@ Item {
         id: mixedPoolsSheet
         objectName: "mixedPoolsSheet"
         title: "Pay from more than one pool?"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: 560
         closePolicy: Popup.NoAutoClose
         message: "No single pool holds enough to pay this. Paying from Ironwood and Sapling together moves an amount "
                  + "across pools, and that amount becomes public on-chain. The review shows exactly how much before you approve."
@@ -3072,14 +3167,13 @@ Item {
         id: openWalletSheet
         objectName: "openWalletSheet"
         title: "Open a wallet"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: 560
         onClosed: {
             openPw.text = ""
             // The user walked away from an unlock another app asked for.
             if (d.unlockPending && !root.unlockOpenSent) root.dismissUnlock()
         }
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosText { objectName: "unlockAskedLine"; visible: d.unlockPending; wrapMode: Text.Wrap; Layout.fillWidth: true
                         text: "Another app asked to unlock this wallet." }
@@ -3094,30 +3188,29 @@ Item {
                     function onAccepted() { if (openButton.enabled) openButton.clicked() }
                 }
             }
-            LogosButton {
-                id: openButton
-                objectName: "openButton"; text: "Open"
-                variant: LogosButton.Variant.Primary
-                enabled: root.ready && !root.busy && openNameField.text !== "" && openPw.text !== ""
-                onClicked: {
-                    root.unlockOpenSent = d.unlockPending && openNameField.text === d.backendUnlock
-                    backend.openWallet(openNameField.text, openPw.text)
-                    openPw.text = ""
-                    openWalletSheet.close()
-                }
-            }
         }
+        rightActions: [ LogosButton {
+            id: openButton
+            objectName: "openButton"; text: "Open"
+            variant: LogosButton.Variant.Primary
+            enabled: root.ready && !root.busy && openNameField.text !== "" && openPw.text !== ""
+            onClicked: {
+                root.unlockOpenSent = d.unlockPending && openNameField.text === d.backendUnlock
+                backend.openWallet(openNameField.text, openPw.text)
+                openPw.text = ""
+                openWalletSheet.close()
+            }
+        } ]
     }
 
     LogosDialog {
         id: createSheet
         objectName: "createWalletSheet"
         title: "Create a wallet"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: 560
         onOpened: { cName.text = ""; cPw.text = ""; cPw2.text = "" }
         onClosed: { cPw.text = ""; cPw2.text = "" }
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosTextField { id: cName; objectName: "createNameField"; Layout.fillWidth: true
                              placeholderText: "Wallet name: letters, digits, - and _"
@@ -3130,24 +3223,23 @@ Item {
             LogosText { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.palette.textSecondary
                         text: "On " + (root.activeNetwork || "this network") + ". The wallet starts at the current block. "
                               + "Once it is open, write down its recovery phrase: Settings, Show recovery phrase." }
-            LogosButton {
-                objectName: "createButton"; text: "Create wallet"
-                variant: LogosButton.Variant.Primary
-                enabled: root.ready && !root.busy && cName.text !== "" && cPw.text !== "" && cPw.text === cPw2.text
-                onClicked: { backend.createWallet(cName.text, cPw.text); cPw.text = ""; cPw2.text = ""; createSheet.close() }
-            }
         }
+        rightActions: [ LogosButton {
+            objectName: "createButton"; text: "Create wallet"
+            variant: LogosButton.Variant.Primary
+            enabled: root.ready && !root.busy && cName.text !== "" && cPw.text !== "" && cPw.text === cPw2.text
+            onClicked: { backend.createWallet(cName.text, cPw.text); cPw.text = ""; cPw2.text = ""; createSheet.close() }
+        } ]
     }
 
     LogosDialog {
         id: restoreSheet
         objectName: "restoreWalletSheet"
         title: "Restore from a recovery phrase"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 620)
+        preferredWidth: 620
         onOpened: { rName.text = ""; rPhrase.text = ""; rWhen.text = ""; rPw.text = ""; rPw2.text = "" }
         onClosed: { rPhrase.text = ""; rPw.text = ""; rPw2.text = "" }
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosTextField { id: rName; objectName: "restoreNameField"; Layout.fillWidth: true
                              placeholderText: "Wallet name: letters, digits, - and _"
@@ -3164,40 +3256,42 @@ Item {
             LogosTextField { id: rPw2; objectName: "restorePasswordRepeatField"; placeholderText: "Repeat password"; echoMode: TextInput.Password
                              Layout.fillWidth: true; Component.onCompleted: textInput.passwordMaskDelay = 0 }
             LogosText { visible: rPw2.text !== "" && rPw.text !== rPw2.text; text: "Passwords do not match"; color: Theme.palette.error }
-            LogosButton {
-                objectName: "restoreButton"; text: "Restore"
-                variant: LogosButton.Variant.Primary
-                enabled: root.ready && !root.busy && rName.text !== "" && rPhrase.complete
-                         && root.birthdayFor(rWhen.text) > 0 && rPw.text !== "" && rPw.text === rPw2.text
-                onClicked: {
-                    backend.restoreWallet(rName.text, rPw.text, root.normalisePhrase(rPhrase.text), root.birthdayFor(rWhen.text))
-                    rPhrase.text = ""; rPw.text = ""; rPw2.text = ""
-                    restoreSheet.close()
-                }
-            }
         }
+        rightActions: [ LogosButton {
+            objectName: "restoreButton"; text: "Restore"
+            variant: LogosButton.Variant.Primary
+            enabled: root.ready && !root.busy && rName.text !== "" && rPhrase.complete
+                     && root.birthdayFor(rWhen.text) > 0 && rPw.text !== "" && rPw.text === rPw2.text
+            onClicked: {
+                backend.restoreWallet(rName.text, rPw.text, root.normalisePhrase(rPhrase.text), root.birthdayFor(rWhen.text))
+                rPhrase.text = ""; rPw.text = ""; rPw2.text = ""
+                restoreSheet.close()
+            }
+        } ]
     }
 
     LogosDialog {
         id: networkSheet
         objectName: "networkSheet"
         title: "Node"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 720)
+        preferredWidth: 720
         onOpened: if (root.ready) backend.watchServers(true)
         // A pick that saved nothing is dropped with the sheet.
         onClosed: {
             if (root.ready) backend.watchServers(false)
             root.ownNodeOpen = false; root.ownAddressOpen = false; root.ownTorPick = null
         }
-        contentItem: ScrollView {
-            id: networkSheetScroll
+        // The sheet's body scrolls; Save or Done stays in view below it.
+        body: Loader {
+            id: networkSheetLoader
+            // Named for the doc-tests, which call reveal() before a screenshot: their actions never scroll.
             objectName: "networkSheetScroll"
-            clip: true
-            contentWidth: availableWidth
-            implicitHeight: Math.min(networkSheetLoader.implicitHeight, Math.max(200, root.height - 200))
-            // Scrolls the item named `name` into view, at the bottom. Doc-tests call it before a screenshot:
-            // their actions never scroll the sheet.
+            // Clear of the sheet's scroll bar, which is drawn over the body and would take clicks meant
+            // for its right edge.
+            Layout.rightMargin: networkSheet.scrollViewItem.effectiveScrollBarWidth
+            active: networkSheet.visible
+            sourceComponent: networkPane
+            // Scrolls the item named `name` into view, at the bottom.
             function reveal(name) {
                 const find = it => {
                     if (it.objectName === name) return it
@@ -3206,17 +3300,10 @@ Item {
                 }
                 const pane = networkSheetLoader.item, it = pane ? find(pane) : null
                 if (!it) return false
-                const f = networkSheetScroll.contentItem
-                const y = it.mapToItem(pane, 0, 0).y + it.height + 16 - f.height
+                const f = networkSheet.scrollViewItem.contentItem
+                const y = it.mapToItem(f.contentItem, 0, 0).y + it.height + 16 - f.height
                 f.contentY = Math.max(0, Math.min(y, f.contentHeight - f.height))
                 return true
-            }
-            Loader {
-                // Less the bar: it is drawn over the content and would take clicks meant for the right edge.
-                id: networkSheetLoader
-                width: networkSheetScroll.availableWidth - networkSheetScroll.effectiveScrollBarWidth
-                active: networkSheet.visible
-                sourceComponent: networkPane
             }
         }
         // On a network's first visit, Save stores the checked choice; wallets open after it.
@@ -3233,11 +3320,10 @@ Item {
         id: changePasswordSheet
         objectName: "changePasswordSheet"
         title: "Change password"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: 560
         onOpened: { oldPw.text = ""; newPw.text = ""; newPw2.text = "" }
         onClosed: { oldPw.text = ""; newPw.text = ""; newPw2.text = "" }
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosTextField { id: oldPw; objectName: "oldPasswordField"; placeholderText: "Current password"; echoMode: TextInput.Password
                              Layout.fillWidth: true; Component.onCompleted: textInput.passwordMaskDelay = 0 }
@@ -3246,27 +3332,26 @@ Item {
             LogosTextField { id: newPw2; objectName: "newPasswordRepeatField"; placeholderText: "Repeat new password"; echoMode: TextInput.Password
                              Layout.fillWidth: true; Component.onCompleted: textInput.passwordMaskDelay = 0 }
             LogosText { visible: newPw2.text !== "" && newPw.text !== newPw2.text; text: "Passwords do not match"; color: Theme.palette.error }
-            LogosButton {
-                objectName: "changePasswordConfirm"; text: "Change password"
-                variant: LogosButton.Variant.Primary
-                enabled: root.ready && !root.busy && oldPw.text !== "" && newPw.text !== "" && newPw.text === newPw2.text
-                onClicked: {
-                    backend.changePassword(oldPw.text, newPw.text)
-                    oldPw.text = ""; newPw.text = ""; newPw2.text = ""
-                    changePasswordSheet.close()
-                }
-            }
         }
+        rightActions: [ LogosButton {
+            objectName: "changePasswordConfirm"; text: "Change password"
+            variant: LogosButton.Variant.Primary
+            enabled: root.ready && !root.busy && oldPw.text !== "" && newPw.text !== "" && newPw.text === newPw2.text
+            onClicked: {
+                backend.changePassword(oldPw.text, newPw.text)
+                oldPw.text = ""; newPw.text = ""; newPw2.text = ""
+                changePasswordSheet.close()
+            }
+        } ]
     }
 
     LogosDialog {
         id: revealSheet
         objectName: "revealSeedSheet"
         title: "Show recovery phrase"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: 560
         onClosed: revealPw.text = ""
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosText { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.palette.textSecondary
                         text: "Anyone who sees the recovery phrase can spend this wallet's funds. Check that nobody can see your screen." }
@@ -3275,13 +3360,13 @@ Item {
                 echoMode: TextInput.Password; Layout.fillWidth: true
                 Component.onCompleted: textInput.passwordMaskDelay = 0
             }
-            LogosButton {
-                objectName: "revealSeedConfirm"; text: "Show"
-                variant: LogosButton.Variant.Primary
-                enabled: root.ready && revealPw.text !== ""
-                onClicked: { root.reveal("phrase", revealPw.text); revealPw.text = ""; revealSheet.close() }
-            }
         }
+        rightActions: [ LogosButton {
+            objectName: "revealSeedConfirm"; text: "Show"
+            variant: LogosButton.Variant.Primary
+            enabled: root.ready && revealPw.text !== ""
+            onClicked: { root.reveal("phrase", revealPw.text); revealPw.text = ""; revealSheet.close() }
+        } ]
     }
 
     // ZIP 315: the export warns that the key sees everything, and that sharing it cannot be undone.
@@ -3289,10 +3374,9 @@ Item {
         id: exportKeySheet
         objectName: "exportViewingKeySheet"
         title: "Export viewing key"
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 40, 560)
+        preferredWidth: 560
         onClosed: exportPw.text = ""
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosText { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.palette.textSecondary
                         text: "Whoever holds this key sees every past and future transaction of this wallet, with amounts and memos. "
