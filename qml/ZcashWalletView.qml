@@ -18,6 +18,13 @@ Item {
     readonly property var backend: logos.module("zcash_wallet_ui")
     property bool ready: false
 
+    QtObject {
+        id: d
+        objectName: "zcashWalletInternals"
+        // The wallet backend records the caller, which is this app's backend.
+        readonly property bool ownSend: root.send.requester === "zcash_wallet_ui_backend"
+    }
+
     // A wallet another app asked us to open, answered when the open job settles.
     property string unlockRequestId: ""
     property string unlockWallet: ""
@@ -287,7 +294,6 @@ Item {
     readonly property bool sendSettled: sendOpen && !sendLive
     readonly property var preview: send.preview ? send.preview : null
     readonly property int ttl: send.ttlSecs === undefined || send.ttlSecs === null ? -1 : send.ttlSecs
-    readonly property bool ownSend: send.requester === "zcash_wallet_ui"
     readonly property bool needsMixedPools: sendOpen && send.state === "failed"
                                             && String(send.error || "").indexOf("needs_mixed_pools:") === 0
     // This send reached signing, which places a later failure on the lane.
@@ -308,7 +314,7 @@ Item {
                         : root.preview && root.preview.shielding ? "Shielded" : "Sent", "It shows in Activity once mined.")
         root.lastSendState = s
     }
-    onNeedsMixedPoolsChanged: if (root.needsMixedPools && root.ownSend && root.lastRequest) mixedPoolsSheet.open()
+    onNeedsMixedPoolsChanged: if (root.needsMixedPools && d.ownSend && root.lastRequest) mixedPoolsSheet.open()
 
     // ---- the ZIP 318 migration ----
     readonly property var migration: ready ? j(backend.migrationJson, "{}") : ({})
@@ -2731,7 +2737,8 @@ Item {
                     ]
                 }
                 LogosText {
-                    visible: !!root.send.requester && !root.ownSend
+                    objectName: "sendRequestedBy"
+                    visible: !!root.send.requester && !d.ownSend
                     textFormat: Text.PlainText
                     color: Theme.palette.warning
                     text: "Requested by " + (root.send.requester || "")
@@ -2834,7 +2841,7 @@ Item {
                     objectName: "reviewMixedPools"
                     Layout.fillWidth: true
                     severity: LogosNotice.Warning
-                    shown: root.needsMixedPools && !root.ownSend
+                    shown: root.needsMixedPools && !d.ownSend
                     message: "No single pool can pay this. The app that asked must allow paying from several pools, which makes amounts public."
                 }
                 LogosNotice {
@@ -2857,7 +2864,7 @@ Item {
             LogosButton { objectName: "approveSendButton"; text: "Approve…"; variant: LogosButton.Variant.Primary
                           visible: root.send.state === "previewed"; enabled: root.ttl > 0
                           onClicked: { root.approveMode = "send"; approveSheet.open() } },
-            LogosButton { objectName: "doneSendButton"; text: "Done"; visible: root.sendSettled && !(root.needsMixedPools && root.ownSend)
+            LogosButton { objectName: "doneSendButton"; text: "Done"; visible: root.sendSettled && !(root.needsMixedPools && d.ownSend)
                           onClicked: root.finishSend() }
         ]
     }

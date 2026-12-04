@@ -503,6 +503,25 @@ Item {
             expect("...then its sheet opens", shown("openWalletSheet"), true)
             expect("...for that wallet", prop("openNameField", "text"), "w")
         },
+        // ---- a send the app prepared: its backend asked the wallet backend for it ----
+        function (v) {
+            fake.statusJson = JSON.stringify({ open: true, name: "w", network: "mainnet" })
+            v.lastRequest = { to: "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU", amount: "1", memo: "" }
+            fake.sendRequestId = "own1"
+            fake.sendStatusJson = JSON.stringify({ state: "preparing", requester: "zcash_wallet_ui_backend" })
+        },
+        function (v) {
+            expect("a send the app's backend asked for is the app's own: no Requested by",
+                   [findAll(view.item, "sendRequestedBy", 0, []).length > 0, shownAny("sendRequestedBy")], [true, false])
+            fake.sendStatusJson = JSON.stringify({ state: "failed", requester: "zcash_wallet_ui_backend",
+                                                   error: "needs_mixed_pools: no single pool holds enough" })
+        },
+        function (v) {
+            expect("...and needing two pools, it asks whether to pay from both", shown("mixedPoolsSheet"), true)
+            v.closeSheets()
+            fake.sendRequestId = ""; fake.sendStatusJson = "{}"; fake.statusJson = "{}"
+            v.lastRequest = null
+        },
         function (v) {
             // A short window: the Node sheet scrolls, and its bar must leave the pane's right edge clear.
             v.closeSheets()

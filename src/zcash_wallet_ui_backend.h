@@ -11,13 +11,14 @@
 #include <QVariantList>
 
 #include "rep_zcash_wallet_ui_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 
 // The Zcash wallet's C++ half: every zcash_wallet_backend call is made here; the QML renders.
+// It runs as the core module zcash_wallet_ui_backend.
 // m_readPoll backs up the backend's events; m_jobPoll follows a wallet job, m_sendPoll a send,
 // m_migrationJobPoll a migration step.
 class ZcashWalletUiBackend : public ZcashWalletUiSimpleSource,
-                             public LogosUiPluginContext
+                             public LogosModuleContext
 {
 public:
     void refresh() override;

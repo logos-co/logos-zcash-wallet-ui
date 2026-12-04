@@ -1,7 +1,10 @@
 # logos-zcash-wallet-ui
 
 `zcash_wallet_ui`: the Zcash wallet app for Logos Basecamp, built on the Logos Design System.
-It talks only to `zcash_wallet_backend`.
+It talks only to `zcash_wallet_backend`. Its C++ half runs as the core module
+`zcash_wallet_ui_backend` (`"backend": "module"`), which only this app's view may call.
+`zcash_wallet_backend` takes that backend as its custodian and approver; a release that still
+names `zcash_wallet_ui` refuses it as `not authorized`.
 
 - **Home:** the shielded balance (Ironwood and Sapling), transparent funds per address with a
   Shield action each, and Orchard funds that need moving to Ironwood. A transparent coin worth
@@ -83,6 +86,19 @@ It talks only to `zcash_wallet_backend`.
 
 Passwords, phrases and keys cross the `.rep` only as SLOT arguments and return values, never
 as PROPs. CI checks that.
+
+## Testing
+
+```bash
+nix run .#ui-tests      # tests/*.mjs in Basecamp's standalone mode
+qml -I <qt>/lib/qt-6/qml -I ../logos-design-system/src/qml ci/states.qml   # the view against a fake
+                        # backend: first run, chain source and the Settings lock
+```
+
+The runners hand Basecamp the wallet backend's own dependencies (`zcash_wallet_core_module`,
+`zcash_node_module`, `tor_module`): the backend's flake publishes no `config`, so the builder
+does not find them, and Basecamp would block the app as not installed. The portable runner
+(`.#ui-dev-portable`) hands it their portable builds.
 
 `src/qrcodegen.*` is Project Nayuki's QR Code generator (MIT License; notice in the files).
 
