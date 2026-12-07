@@ -61,7 +61,7 @@ public:
     void pauseMigration() override;
     void resumeMigration() override;
     void cancelMigration() override;
-    void dismissMigrationPlan() override;
+    bool dismissMigrationPlan() override;
 
     void newAddress() override;
     QString addressValid(QString text) override;
@@ -131,6 +131,8 @@ private:
     void applyMigrationEvent(const QString &payload);
     bool migrationLive() const;
     bool migrationIdle();
+    // A step's call is out: no other step starts, and migrationJobKind shows it before its job id.
+    void startMigrationStep(const QString &kind, const std::function<QString()> &call);
     void trackMigration(const QString &reply, const QString &kind);
     void pollMigrationJob();
     void dropPlan();
@@ -182,6 +184,7 @@ private:
     QString m_qrTransparentFor;
     QElapsedTimer m_healthReadAge;
     QString m_migrationJobId;
+    bool m_migrationStarting = false;
     // The plan under review; approval sends these, never anything the view holds.
     QString m_planId;
     QString m_planDigest;

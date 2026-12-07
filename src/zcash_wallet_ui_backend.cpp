@@ -808,10 +808,19 @@ void ZcashWalletUiBackend::applyMigrationEvent(const QString &payload) {
     if (ev.contains("status")) loadMigration();
 }
 
+void ZcashWalletUiBackend::startMigrationStep(const QString &kind, const std::function<QString()> &call) {
+    m_migrationStarting = true;
+    setMigrationJobKind(kind);
+    const QString reply = call();
+    m_migrationStarting = false;
+    trackMigration(reply, kind);
+}
+
 void ZcashWalletUiBackend::trackMigration(const QString &reply, const QString &kind) {
     const QJsonObject o = parse(reply);
     const QString id = o.value("jobId").toString();
     if (!o.value("ok").toBool() || id.isEmpty()) {
+        setMigrationJobKind({});
         setMigrationError(o.value("error").toString(QStringLiteral("the wallet backend did not answer")));
         return;
     }
@@ -821,7 +830,11 @@ void ZcashWalletUiBackend::trackMigration(const QString &reply, const QString &k
 }
 
 void ZcashWalletUiBackend::pollMigrationJob() {
-    if (m_migrationJobId.isEmpty()) { m_migrationJobPoll.stop(); setMigrationJobKind({}); return; }
+    if (m_migrationJobId.isEmpty()) {
+        m_migrationJobPoll.stop();
+        if (!m_migrationStarting) setMigrationJobKind({});
+        return;
+    }
     if (m_migrationJobReading || m_unloading) return;
     const QString id = m_migrationJobId;
     m_migrationJobReading = true;
@@ -862,7 +875,7 @@ void ZcashWalletUiBackend::dropPlan() {
 // The core runs one migration step at a time; a second would race the first.
 bool ZcashWalletUiBackend::migrationIdle() {
     setMigrationError({});
-    if (m_migrationJobId.isEmpty()) return true;
+    if (m_migrationJobId.isEmpty() && !m_migrationStarting) return true;
     setMigrationError(QStringLiteral("A migration step is still running."));
     return false;
 }
@@ -871,7 +884,7 @@ void ZcashWalletUiBackend::planMigration() {
     if (closing("plan migration")) return;
     if (!migrationIdle()) return;
     dropPlan();
-    trackMigration(modules().zcash_wallet_backend.prepare_migration("private"), "plan");
+    startMigrationStep("plan", [this] { return modules().zcash_wallet_backend.prepare_migration("private"); });
 }
 
 void ZcashWalletUiBackend::migrateNow() {
@@ -885,33 +898,37 @@ void ZcashWalletUiBackend::approveMigration(QString password) {
     if (closing("approve migration")) return;
     if (!migrationIdle()) return;
     if (m_planId.isEmpty()) { setMigrationError(QStringLiteral("There is no plan to approve: plan the migration again.")); return; }
-    trackMigration(modules().zcash_wallet_backend.approve_migration(m_planId, m_planDigest, password), "approve");
+    startMigrationStep("approve", [&] {
+        return modules().zcash_wallet_backend.approve_migration(m_planId, m_planDigest, password);
+    });
 }
 
 void ZcashWalletUiBackend::pauseMigration() {
     if (closing("pause migration")) return;
-    if (migrationIdle()) trackMigration(modules().zcash_wallet_backend.pause_migration(), "pause");
+    if (migrationIdle()) startMigrationStep("pause", [this] { return modules().zcash_wallet_backend.pause_migration(); });
 }
 
 void ZcashWalletUiBackend::resumeMigration() {
     if (closing("resume migration")) return;
-    if (migrationIdle()) trackMigration(modules().zcash_wallet_backend.resume_migration(), "resume");
+    if (migrationIdle()) startMigrationStep("resume", [this] { return modules().zcash_wallet_backend.resume_migration(); });
 }
 
 void ZcashWalletUiBackend::cancelMigration() {
     if (closing("cancel migration")) return;
-    if (migrationIdle()) trackMigration(modules().zcash_wallet_backend.cancel_migration(), "cancel");
+    if (migrationIdle()) startMigrationStep("cancel", [this] { return modules().zcash_wallet_backend.cancel_migration(); });
 }
 
-void ZcashWalletUiBackend::dismissMigrationPlan() {
+bool ZcashWalletUiBackend::dismissMigrationPlan() {
     // Approving signs the run's transactions, which go out on schedule: the plan stays until the
-    // approval settles. The view's Cancel is off meanwhile, but its copy of the job lags.
-    if (!m_migrationJobId.isEmpty() && migrationJobKind() == QLatin1String("approve")) {
+    // approval settles, its first call included. The view's Cancel is off meanwhile, but its copy
+    // of the job lags.
+    if (migrationJobKind() == QLatin1String("approve")) {
         qInfo() << "zcash_wallet_ui: the migration plan stays while its approval signs";
-        return;
+        return false;
     }
     dropPlan();
     setMigrationError({});
+    return true;
 }
 
 // ---- receiving and network -----------------------------------------------------------------

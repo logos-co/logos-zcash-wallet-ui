@@ -513,6 +513,48 @@ private slots:
         QCOMPARE(b->migrationPlanJson(), QString());
     }
 
+    // Cancel, or another step, while approve_migration() itself is out: the job id isn't back yet,
+    // and the approval may already sign.
+    void aPlanStaysWhileItsApprovalCallIsOut() {
+        wallet().answer("wallet_status", kOpen);
+        start();
+        wallet().answer("prepare_migration", "{\"ok\":true,\"jobId\":\"m1\"}");
+        wallet().answer("job_status", "{\"ok\":true,\"state\":\"done\",\"result\":{\"planId\":\"p1\",\"preview\":{\"digest\":\"d1\"}}}");
+        b->planMigration();
+        QTRY_VERIFY_WITH_TIMEOUT(!b->migrationPlanJson().isEmpty(), 5000);
+        wallet().answer("job_status", "{\"ok\":true,\"state\":\"running\"}");
+        bool dismissed = true;
+        QString kindMeanwhile;
+        wallet().answers["approve_migration"] = [this, &dismissed, &kindMeanwhile](const QVariantList &) {
+            kindMeanwhile = b->migrationJobKind();
+            dismissed = b->dismissMigrationPlan();
+            b->planMigration();
+            return QStringLiteral("{\"ok\":true,\"jobId\":\"m2\"}");
+        };
+        b->approveMigration("pw");
+        QCOMPARE(kindMeanwhile, QStringLiteral("approve"));
+        QVERIFY(!dismissed);
+        QCOMPARE(wallet().count("prepare_migration"), 1);
+        QCOMPARE(b->migrationJobKind(), QStringLiteral("approve"));
+        QVERIFY(!b->migrationPlanJson().isEmpty());
+    }
+
+    // A refused approval call leaves no step showing, and Cancel works again.
+    void aRefusedApprovalCallEndsTheStep() {
+        wallet().answer("wallet_status", kOpen);
+        start();
+        wallet().answer("prepare_migration", "{\"ok\":true,\"jobId\":\"m1\"}");
+        wallet().answer("job_status", "{\"ok\":true,\"state\":\"done\",\"result\":{\"planId\":\"p1\",\"preview\":{\"digest\":\"d1\"}}}");
+        b->planMigration();
+        QTRY_VERIFY_WITH_TIMEOUT(!b->migrationPlanJson().isEmpty(), 5000);
+        wallet().answer("approve_migration", "{\"ok\":false,\"error\":\"wrong password\"}");
+        b->approveMigration("pw");
+        QCOMPARE(b->migrationJobKind(), QString());
+        QCOMPARE(b->migrationError(), QStringLiteral("wrong password"));
+        QVERIFY(b->dismissMigrationPlan());
+        QCOMPARE(b->migrationPlanJson(), QString());
+    }
+
     // ---- intents_module starting over or going away ----
 
     // Its subscription abandoned, intents_module is gone for good: an ask it held ends failed, and

@@ -3120,7 +3120,9 @@ Item {
         leftActions: [
             LogosButton { objectName: "dismissMigrationPlanButton"; text: "Cancel"
                           enabled: root.migrationJob !== "approve"
-                          onClicked: { backend.dismissMigrationPlan(); migrationReview.close() } }
+                          onClicked: logos.watch(backend.dismissMigrationPlan(),
+                                                 function (dismissed) { if (dismissed) migrationReview.close() },
+                                                 function () {}) }
         ]
         rightActions: [
             LogosButton { objectName: "planMigrationAgainButton"; text: "Plan again"

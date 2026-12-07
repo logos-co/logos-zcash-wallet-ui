@@ -87,7 +87,9 @@ Item {
         function pauseMigration() {}
         function resumeMigration() {}
         function cancelMigration() {}
-        function dismissMigrationPlan() {}
+        // True: the plan is put away. False: kept, as its approval signs.
+        property bool keepPlan: false
+        function dismissMigrationPlan() { note("dismissMigrationPlan", []); return !keepPlan }
         function newAddress() {}
         function addressValid(t) { return JSON.stringify({ ok: true, valid: false, reason: "not an address" }) }
         function refreshHistory() {}
@@ -766,7 +768,20 @@ Item {
         },
         function (v) {
             expect("...and on once the approval settles", prop("dismissMigrationPlanButton", "enabled"), true)
-            find("migrationReviewSheet").close()
+            // The backend keeps the plan when its approval began before the view heard of it.
+            fake.keepPlan = true
+            click("dismissMigrationPlanButton")
+        },
+        // Past the sheet's close animation, so a close would show.
+        function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {},
+        function (v) {
+            expect("a Cancel the backend refuses keeps the migration review", shown("migrationReviewSheet"), true)
+            fake.keepPlan = false
+            click("dismissMigrationPlanButton")
+        },
+        function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {},
+        function (v) {
+            expect("...and one it takes closes it", shown("migrationReviewSheet"), false)
             fake.migrationPlanJson = ""
         },
         // ---- a desktop's width again: dialogs in place, not sheets ----
