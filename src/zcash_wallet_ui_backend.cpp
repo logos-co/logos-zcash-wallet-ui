@@ -345,8 +345,8 @@ void ZcashWalletUiBackend::loadRegistry() {
     ReadTicket t;
     if (!beginRead(RegistryRead, false, t)) return;
     const QString n = b.list_networks();
-    const QString w = b.list_wallets();
-    if (!endRead(t)) return;
+    const QString w = m_unloading ? QString() : b.list_wallets();
+    if (!endRead(t) || m_unloading) return;
     if (ok(n, "networks")) setNetworksJson(stripOk(n));
     setWalletsJson(ok(w, "wallets") ? compact(parse(w).value("wallets")) : QStringLiteral("[]"));
 }
@@ -925,6 +925,7 @@ void ZcashWalletUiBackend::newAddress() {
 namespace {
 const QString kLocked = QStringLiteral("Close the wallet to change these settings.");
 const QString kClosing = QStringLiteral("The app is closing.");
+const QString kChanged = QStringLiteral("The settings changed meanwhile: look them over and try again.");
 }
 
 // Reloads what the change touched and returns the refusal, if any.
@@ -960,7 +961,13 @@ QString ZcashWalletUiBackend::setProxy(QString proxy) {
 QString ZcashWalletUiBackend::editServers(const std::function<QString(QJsonArray &)> &edit) {
     if (closing("servers")) return kClosing;
     if (walletOpen()) return kLocked;
+    const quint64 gen = m_readGen;
     const QJsonObject current = parse(modules().zcash_wallet_backend.servers());
+    // The read nests. set_servers writes to the network active when it lands, so a switch, another
+    // save, an open or the close meanwhile would write this list where it doesn't belong.
+    if (closing("servers")) return kClosing;
+    if (walletOpen()) return kLocked;
+    if (m_readGen != gen) return kChanged;
     if (!current.value("ok").toBool()) return current.value("error").toString(QStringLiteral("the wallet backend did not answer"));
     QJsonArray list;
     for (const QJsonValue &v : current.value("servers").toArray()) {

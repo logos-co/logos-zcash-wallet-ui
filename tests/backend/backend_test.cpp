@@ -291,6 +291,62 @@ private slots:
         QCOMPARE(parse(b->serversJson()).value("network").toString(), QStringLiteral("testnet"));
     }
 
+    // A server edit reads the list, then writes it to the network active then. A switch while the
+    // read is out would write mainnet's list, Tor choices included, to testnet.
+    void aServerEditStopsAtANetworkSwitch() {
+        start();
+        QString network = QStringLiteral("mainnet");
+        bool switchNow = true;
+        wallet().answers["servers"] = [this, &network, &switchNow](const QVariantList &) {
+            const QString reply = QStringLiteral("{\"ok\":true,\"servers\":[{\"id\":\"%1-a\"}]}").arg(network);
+            if (switchNow) { switchNow = false; b->setActiveNetwork("testnet"); }
+            return reply;
+        };
+        wallet().answers["set_active_network"] = [&network](const QVariantList &a) {
+            network = a.value(0).toString();
+            return QStringLiteral("{\"ok\":true}");
+        };
+        QVERIFY(!b->setServerEnabled("mainnet-a", false).isEmpty());
+        QCOMPARE(wallet().count("set_servers"), 0);
+    }
+
+    // Two edits at once: the later write would undo the earlier one.
+    void aServerEditStopsAtAnotherSave() {
+        start();
+        bool saveNow = true;
+        QString inner = QStringLiteral("not run");
+        wallet().answers["servers"] = [this, &saveNow, &inner](const QVariantList &) {
+            if (saveNow) { saveNow = false; inner = b->setServerTor("a", false); }
+            return QStringLiteral("{\"ok\":true,\"servers\":[{\"id\":\"a\"}]}");
+        };
+        QVERIFY(!b->setServerEnabled("a", false).isEmpty());
+        QCOMPARE(inner, QString());
+        QCOMPARE(wallet().count("set_servers"), 1);  // the inner save's, unchanged by the outer
+        for (const FakeWalletBackend::Call &c : wallet().calls)
+            if (c.method == QLatin1String("set_servers")) QVERIFY(c.args.value(0).toString().contains("\"direct\":true"));
+    }
+
+    void aServerEditStopsWhenTheCloseBegins() {
+        start();
+        bool closeNow = true;
+        wallet().answers["servers"] = [this, &closeNow](const QVariantList &) {
+            if (closeNow) { closeNow = false; unload(); }
+            return QStringLiteral("{\"ok\":true,\"servers\":[{\"id\":\"a\"}]}");
+        };
+        QCOMPARE(b->setServerEnabled("a", false), QStringLiteral("The app is closing."));
+        QCOMPARE(wallet().count("set_servers"), 0);
+    }
+
+    void theRegistryReadStopsWhenTheCloseBegins() {
+        wallet().answers["list_networks"] = [this](const QVariantList &) {
+            unload();
+            return QStringLiteral("{\"ok\":true}");
+        };
+        start();
+        QCOMPARE(wallet().count("list_networks"), 1);
+        QCOMPARE(wallet().count("list_wallets"), 0);
+    }
+
     // A job's status read waits; job_finished started another meanwhile, and both settled the job.
     void aJobIsReadOneReadAtATime() {
         start();
