@@ -55,6 +55,8 @@ public:
         return m_awaited.erase(n) > 0;
     }
     bool any() const { return !m_sent.empty(); }
+    // Ask `n`'s reply is still to come.
+    bool waiting(int n) const { return m_sent.count(n) > 0; }
 
 private:
     std::set<int> m_sent;

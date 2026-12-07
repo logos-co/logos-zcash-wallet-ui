@@ -148,7 +148,8 @@ private:
 // intents_module, as bound by bind_intents(). Every respond is recorded; `replies` says, in turn,
 // what each gets back: taken, refused (it no longer waits for the delivery), a call that failed
 // (no reply in time), or one of those held until release() lets it through. Once they run out,
-// it is taken. A request is refused as unavailable, or its call fails, as `requestReplies` says.
+// it is taken. A request is refused as unavailable, its call fails, or its reply is held, as
+// `requestReplies` says.
 // Replies arrive from the event loop.
 class FakeIntents {
 public:
@@ -193,6 +194,7 @@ public:
             res.value = QStringLiteral("{\"ok\":false,\"error\":\"unavailable\"}");
         else
             res.value = QStringLiteral("{\"ok\":true,\"handle\":\"h%1\",\"receipt\":\"r\"}").arg(f->requests.size());
+        if (r == FakeIntents::Hold) { f->held << [cb, res] { cb(res); }; return; }
         later([cb, res] { cb(res); });
     }
     void resultAsyncResult(const QString &, const QString &, std::function<void(logos::AsyncResult<QString>)> cb, Timeout) {

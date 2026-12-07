@@ -237,8 +237,11 @@ void ZcashWalletUiBackend::onContextReady() {
     // Armed again: intents_module started over. Abandoned: it went away for good. Either way
     // nothing it held settles.
     modules().bind_intents(kIntentsModule).onSubscriptionStatus([this](logos::SubStatus status, std::uint64_t generation) {
-        if ((status == logos::SubStatus::Armed && generation > 1) || status == logos::SubStatus::Abandoned)
-            QTimer::singleShot(0, this, [this] { intentsRestarted(); });
+        if ((status == logos::SubStatus::Armed && generation > 1) || status == logos::SubStatus::Abandoned) {
+            ++m_intentsEpoch;
+            const bool gone = status == logos::SubStatus::Abandoned;
+            QTimer::singleShot(0, this, [this, gone] { intentsRestarted(gone); });
+        }
     });
     QObject::connect(&m_sendPoll, &QTimer::timeout, [this] { pollSend(); });
     QObject::connect(&m_migrationJobPoll, &QTimer::timeout, [this] { pollMigrationJob(); });
@@ -1172,20 +1175,32 @@ QString ZcashWalletUiBackend::deliver(const QString &dispatch, const QString &in
         return QStringLiteral("{\"ok\":true}");
     }
     const QString wallet = parse(paramsJson).value("wallet").toString();
-    QTimer::singleShot(0, this, [this, dispatch, wallet, requester] {
-        if (m_arriving.remove(dispatch)) takeUnlock(dispatch, wallet, requester);
+    const quint64 epoch = m_intentsEpoch;
+    QTimer::singleShot(0, this, [this, dispatch, wallet, requester, epoch] {
+        if (m_arriving.remove(dispatch)) takeUnlock(dispatch, wallet, requester, epoch);
     });
     return QStringLiteral("{\"ok\":true}");
 }
 
 // A wallet already open answers at once; otherwise the request waits for the person.
-void ZcashWalletUiBackend::takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester) {
+void ZcashWalletUiBackend::takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester,
+                                      quint64 epoch) {
+    // intents_module started over or went away since: nobody waits for the answer, and
+    // intentsRestarted(), run inside the status read, missed this one.
+    const auto gone = [&] {
+        if (epoch == m_intentsEpoch) return false;
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "dropped: intents_module started over";
+        release();
+        return true;
+    };
+    if (gone()) return;
     if (wallet.isEmpty()) {
         qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "names no wallet";
         respondIntent(dispatch, false, QStringLiteral("bad_request"));
         return;
     }
     loadStatus();
+    if (gone()) return;
     // The app began closing while the status was read: the close answered what it held, not this.
     if (m_unloading) {
         qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "answered cancelled: the app is closing";
@@ -1281,17 +1296,24 @@ void ZcashWalletUiBackend::sendIntentAnswer(const QString &dispatch, bool ok, co
         Timeout(m_unloading ? kUnloadCallMs : kIntentsCallMs));
 }
 
-void ZcashWalletUiBackend::intentsRestarted() {
+void ZcashWalletUiBackend::intentsRestarted(bool gone) {
     if (m_unloading) return;
     qInfo() << "zcash_wallet_ui: intents_module started over; its requests are gone";
     // Delivered: no asker is left to answer, so the unlock on screen comes down unanswered.
     const std::size_t dropped = m_unlocks.forget();
     answerUnlocks({});
     for (std::size_t i = 0; i < dropped; ++i) release();
-    // Asked: none of it settles now.
-    for (const QString &intent : m_asks.keys())
-        if (!m_asks.value(intent).handle.isEmpty())
+    // Asked: none of it settles now. Gone for good, nor does an ask whose request() reply is still
+    // to come: that reply counts as a replaced ask's. Started over, that ask may have gone to the
+    // new one, and a reply from the old one ends it as failed anyway.
+    for (const QString &intent : m_asks.keys()) {
+        Ask &ask = m_asks[intent];
+        if (!ask.handle.isEmpty()) finishAsk(intent, QStringLiteral("failed"));
+        else if (gone && ask.asking.waiting(ask.number)) {
+            ++ask.number;
             finishAsk(intent, QStringLiteral("failed"));
+        }
+    }
 }
 
 // Every delivery taken is answered, or waits for an answer already sent; each answer's last try

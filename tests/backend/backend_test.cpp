@@ -608,6 +608,68 @@ private slots:
         // And the close has nothing left to wait for.
         QCOMPARE(int(unload()), int(LogosShutdown::Synchronous));
     }
+
+    // Gone while request() is still out: the ask ends now, and the gone broker's late reply,
+    // taken, is withdrawn rather than followed.
+    void anAskStillAskingEndsWhenIntentsModuleGoesAway() {
+        start();
+        QSignalSpy asked(b, SIGNAL(intentAsked(QString,QString)));
+        intents().requestReplies = {FakeIntents::Hold};
+        b->askTorManage();
+        QCOMPARE(intents().requests.size(), 1);
+        intents().subscription(logos::SubStatus::Abandoned, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(asked.count(), 1, 5000);
+        QCOMPARE(asked.at(0).at(1).toString(), QStringLiteral("failed"));
+        intents().release();
+        QTRY_VERIFY_WITH_TIMEOUT(intents().cancels.contains("h1"), 5000);
+        QTest::qWait(200);
+        QCOMPARE(asked.count(), 1);
+    }
+
+    // Gone while an unlock reads the wallet's status: intentsRestarted() ran inside that read and
+    // missed it, and the prompt went up for an asker that's gone.
+    void anUnlockReadingTheStatusAsIntentsModuleGoesAwayIsDropped() {
+        start();
+        bool goNow = true;
+        wallet().answers["wallet_status"] = [this, &goNow](const QVariantList &) {
+            if (goNow) {
+                goNow = false;
+                intents().subscription(logos::SubStatus::Abandoned, 1);
+                QTest::qWait(50);
+            }
+            return QStringLiteral("{\"ok\":true,\"open\":false}");
+        };
+        QCOMPARE(b->deliver("d40", "zcash.wallet.unlock", kUnlockW, "probe_backend"), kTaken);
+        QTest::qWait(300);
+        QCOMPARE(b->unlockRequest(), QString());
+        QCOMPARE(answers("d40"), 0);
+        QCOMPARE(int(unload()), int(LogosShutdown::Synchronous));
+    }
+
+    // Started over while request() is out: the ask may have reached the new intents_module, so it
+    // is left to its reply.
+    void anAskStillAskingSurvivesARestart() {
+        start();
+        QSignalSpy asked(b, SIGNAL(intentAsked(QString,QString)));
+        intents().requestReplies = {FakeIntents::Hold};
+        b->askTorManage();
+        intents().subscription(logos::SubStatus::Armed, 2);
+        QTest::qWait(200);
+        QCOMPARE(asked.count(), 0);
+        intents().release();
+        QTest::qWait(200);
+        QCOMPARE(asked.count(), 0);  // taken, waiting to settle
+        QVERIFY(!intents().cancels.contains("h1"));
+    }
+
+    // An unlock delivered once intents_module has started over is the new one's, and stays.
+    void anUnlockAfterIntentsModuleStartedOverIsShown() {
+        start();
+        intents().subscription(logos::SubStatus::Armed, 2);
+        unlockOnScreen("d41");
+        QTest::qWait(200);
+        QCOMPARE(b->unlockRequest(), QStringLiteral("d41"));
+    }
 };
 
 QTEST_GUILESS_MAIN(BackendTest)

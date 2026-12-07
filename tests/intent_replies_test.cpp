@@ -77,6 +77,17 @@ static void a_reply_before_the_close_is_not_waited_for() {
     EXPECT(a.close() == 0);
 }
 
+// Only an ask whose reply hasn't come is waiting, replaced or not.
+static void waiting_is_per_ask() {
+    Asking a;
+    EXPECT(!a.waiting(1));
+    a.sent(1);
+    a.sent(2);
+    EXPECT(a.waiting(1) && a.waiting(2));
+    a.replied(2);
+    EXPECT(a.waiting(1) && !a.waiting(2));
+}
+
 static void pending_and_settled() {
     EXPECT(resultReply(true, true, "pending", 1, 3) == ResultReply::Pending);
     EXPECT(resultReply(true, true, "settled", 1, 3) == ResultReply::Settled);
@@ -92,6 +103,7 @@ int main() {
     pending_and_settled();
     the_close_waits_for_every_reply_still_to_come();
     a_reply_before_the_close_is_not_waited_for();
+    waiting_is_per_ask();
     if (failures) {
         std::fprintf(stderr, "%d failed\n", failures);
         return 1;

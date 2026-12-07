@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 
 #include <QElapsedTimer>
@@ -138,7 +139,8 @@ private:
     void pollMigrationJob();
     void dropPlan();
     QString qrModulesJson(const QString &text) const;
-    void takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester);
+    // `epoch`: m_intentsEpoch when it was delivered.
+    void takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester, quint64 epoch);
     void answerUnlocks(const UnlockBook::Answers &answers);
     qint64 unlockNow();
     // Ends a delivery: its answer is settled once intents_module replied, or its last try failed.
@@ -146,9 +148,9 @@ private:
     // One try at handing intents_module an answer. A reply either way is final; a call that got
     // no reply is tried again, a few times. `last`: no try after this one (the app closes).
     void sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt, bool last);
-    // intents_module started over, or went away for good: the requests it delivered and the asks
-    // it held are gone.
-    void intentsRestarted();
+    // intents_module started over, or went away for good (`gone`): the requests it delivered and
+    // the asks it held are gone.
+    void intentsRestarted(bool gone);
     // The app is closing: `what` doesn't start, and the log says so.
     bool closing(const char *what) const;
     // The close waits for a withdrawal, briefly.
@@ -220,6 +222,9 @@ private:
     bool m_unloading = false;
     bool m_unloadDone = false;
     QElapsedTimer m_unloadClock;
+    // Bumped on the subscription event's own thread as intents_module starts over or goes away:
+    // a delivery taken before then has no asker left.
+    std::atomic<quint64> m_intentsEpoch{0};
     // The requests this app asked, one per intent; `number` tells a replaced one's replies, and
     // `asking` holds those whose request() reply hasn't come.
     struct Ask { int number = 0; QString handle; QString receipt; Asking asking; };
