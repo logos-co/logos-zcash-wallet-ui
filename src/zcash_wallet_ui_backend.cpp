@@ -206,10 +206,14 @@ void ZcashWalletUiBackend::clearAndRefresh() {
 
 void ZcashWalletUiBackend::onContextReady() {
     QObject::connect(&m_readPoll, &QTimer::timeout, [this] {
-        const bool wasOpen = walletOpen();
+        const quint64 wallet = m_walletGen;
         loadStatus(true);
-        // Opened elsewhere and the event was missed: Receive would stay empty until a refresh.
-        if (!wasOpen && walletOpen()) loadReceive(true);
+        // Opened or switched elsewhere and the event was missed: Receive and the migration would
+        // stay empty until a refresh. The rest of this tick reads the others.
+        if (m_walletGen != wallet && walletOpen()) {
+            loadReceive(true);
+            loadMigration();
+        }
         loadSync(true);
         loadBalances(true);
         if (!m_healthReadAge.isValid() || m_healthReadAge.elapsed() >= kHealthPollMs) loadServerHealth(true);
@@ -1199,7 +1203,10 @@ void ZcashWalletUiBackend::takeUnlock(const QString &dispatch, const QString &wa
         respondIntent(dispatch, false, QStringLiteral("bad_request"));
         return;
     }
+    const quint64 walletGen = m_walletGen;
     loadStatus();
+    // Another wallet, or none, and the event was missed: its reads were cleared, so read them.
+    if (m_walletGen != walletGen) QTimer::singleShot(0, this, [this] { refresh(); });
     if (gone()) return;
     // The app began closing while the status was read: the close answered what it held, not this.
     if (m_unloading) {

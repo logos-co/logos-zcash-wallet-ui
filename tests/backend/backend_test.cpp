@@ -413,6 +413,31 @@ private slots:
         QVERIFY(parse(b->balancesJson()).value("who").toString() != QLatin1String("w"));
     }
 
+    // Another wallet opened elsewhere and its events were missed: the poll's status read clears the
+    // last one's reads, and has to read Receive and the migration again itself.
+    void thePollReadsTheNextWalletAfterAMissedSwitch() {
+        wallet().answer("wallet_status", kOpen);
+        start();
+        wallet().answer("wallet_status", "{\"ok\":true,\"open\":true,\"name\":\"w2\"}");
+        wallet().answer("receive_info", "{\"ok\":true,\"unified\":\"u1w2\",\"transparent\":\"t1w2\"}");
+        wallet().answer("migration_status", "{\"ok\":true,\"status\":\"idle\"}");
+        QTRY_COMPARE_WITH_TIMEOUT(parse(b->statusJson()).value("name").toString(), QStringLiteral("w2"), 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(parse(b->receiveJson()).value("unified").toString(), QStringLiteral("u1w2"), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(parse(b->migrationJson()).value("status").toString(), QStringLiteral("idle"), 2000);
+    }
+
+    // The same, noticed by an unlock's status read.
+    void anUnlockReadsTheNextWalletAfterAMissedSwitch() {
+        wallet().answer("wallet_status", kOpen);
+        start();
+        wallet().answer("wallet_status", "{\"ok\":true,\"open\":true,\"name\":\"w2\"}");
+        wallet().answer("receive_info", "{\"ok\":true,\"unified\":\"u1w2\",\"transparent\":\"t1w2\"}");
+        QCOMPARE(b->deliver("d42", "zcash.wallet.unlock", "{\"wallet\":\"w2\"}", "probe_backend"), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(answers("d42"), 1, 2000);
+        QVERIFY(answer("d42").ok);
+        QTRY_COMPARE_WITH_TIMEOUT(parse(b->receiveJson()).value("unified").toString(), QStringLiteral("u1w2"), 2000);
+    }
+
     // A job's status read waits; job_finished started another meanwhile, and both settled the job.
     void aJobIsReadOneReadAtATime() {
         start();
