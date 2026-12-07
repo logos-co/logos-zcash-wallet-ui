@@ -301,13 +301,16 @@ bool ZcashWalletUiBackend::beginRead(ReadKind kind, bool periodic, ReadTicket &t
     // The app is closing: nothing is read any more.
     if (m_unloading || (periodic && m_readsOut[kind] > 0)) return false;
     ++m_readsOut[kind];
-    ticket = {kind, ++m_readSeq[kind], m_readGen};
+    ticket = {kind, ++m_readSeq[kind], m_readGen, m_walletGen};
     return true;
 }
 
 bool ZcashWalletUiBackend::endRead(const ReadTicket &ticket) {
     --m_readsOut[ticket.kind];
-    return ticket.n == m_readSeq[ticket.kind] && ticket.gen == m_readGen;
+    const bool walletRead = ticket.kind == SyncRead || ticket.kind == BalancesRead || ticket.kind == ReceiveRead
+                            || ticket.kind == HistoryRead;
+    return ticket.n == m_readSeq[ticket.kind] && ticket.gen == m_readGen
+           && (!walletRead || ticket.wallet == m_walletGen);
 }
 
 void ZcashWalletUiBackend::loadStatus(bool periodic) {
@@ -315,9 +318,14 @@ void ZcashWalletUiBackend::loadStatus(bool periodic) {
     if (!beginRead(StatusRead, periodic, t)) return;
     const QString s = modules().zcash_wallet_backend.wallet_status();
     if (!endRead(t) || !ok(s, "status")) return;
-    const bool wasOpen = walletOpen();
+    const QJsonObject was = parse(statusJson());
     setStatusJson(stripOk(s));
-    if (wasOpen && !walletOpen()) clearWalletReads();
+    const QJsonObject now = parse(statusJson());
+    const bool wasOpen = was.value("open").toBool();
+    if (wasOpen == now.value("open").toBool() && (!wasOpen || was.value("name") == now.value("name"))) return;
+    // Another wallet, or none: the last one's reads still out describe it, not this one.
+    ++m_walletGen;
+    if (wasOpen) clearWalletReads();
 }
 
 // Nothing of a closed wallet may stay on screen for the next one.

@@ -111,12 +111,13 @@ private:
     // another is out, and the older one's reply lands last, over the newer.
     enum ReadKind { StatusRead, RegistryRead, SyncRead, BalancesRead, ReceiveRead, ServersRead, HealthRead,
                     TorUseRead, HistoryRead, ReadKinds };
-    struct ReadTicket { ReadKind kind = StatusRead; quint64 n = 0; quint64 gen = 0; };
+    struct ReadTicket { ReadKind kind = StatusRead; quint64 n = 0; quint64 gen = 0; quint64 wallet = 0; };
     // A periodic read isn't started while one of its kind is out; one an action needs is. False:
     // not started.
     bool beginRead(ReadKind kind, bool periodic, ReadTicket &ticket);
     // Its reply came: true when it still applies, as the newest read of its kind started, and
-    // none started before a network switch or a saved setting.
+    // none started before a network switch or a saved setting, or, for the open wallet's reads,
+    // before another wallet or none was open.
     bool endRead(const ReadTicket &ticket);
     void syncHistoryToHeight();
     void track(const QString &reply, const QString &kind, const QString &name);
@@ -166,6 +167,8 @@ private:
     int m_readsOut[ReadKinds] = {};
     // Bumped by a network switch and by a saved setting: a read started before then is stale.
     quint64 m_readGen = 0;
+    // Bumped when another wallet, or none, is open.
+    quint64 m_walletGen = 0;
     // job_status() and send_status() are read one at a time; a reply for a job or send no longer
     // followed is dropped.
     bool m_jobReading = false;

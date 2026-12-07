@@ -347,6 +347,40 @@ private slots:
         QCOMPARE(wallet().count("list_wallets"), 0);
     }
 
+    // The wallet closes while its receive address is read: the reply would put the closed wallet's
+    // address and QR code back.
+    void aReceiveReadOutAsTheWalletClosesIsDropped() {
+        wallet().answer("wallet_status", kOpen);
+        start();
+        bool closeNow = true;
+        wallet().answers["receive_info"] = [this, &closeNow](const QVariantList &) {
+            if (closeNow) {
+                closeNow = false;
+                wallet().answer("wallet_status", "{\"ok\":true,\"open\":false}");
+                b->refresh();  // the close settling
+            }
+            return QStringLiteral("{\"ok\":true,\"unified\":\"u1closed\",\"transparent\":\"t1closed\"}");
+        };
+        wallet().answer("new_address", "{\"ok\":true}");
+        b->newAddress();
+        QVERIFY(!parse(b->statusJson()).value("open").toBool());
+        QCOMPARE(b->receiveJson(), QString());
+        QCOMPARE(b->shieldedQrJson(), QString());
+        QCOMPARE(b->transparentQrJson(), QString());
+    }
+
+    // Another wallet opens while the last one's balances are read, with no closed status between.
+    // The poll reads the new status, and skips its balances read while this one is out.
+    void aBalanceReadForTheLastWalletIsDropped() {
+        wallet().answer("wallet_status", kOpen);
+        start();
+        wallet().slow("balances", 3500, [] { return QStringLiteral("{\"ok\":true,\"ready\":false,\"who\":\"w\"}"); },
+                      [this] { wallet().answer("wallet_status", "{\"ok\":true,\"open\":true,\"name\":\"w2\"}"); });
+        b->refresh();
+        QCOMPARE(parse(b->statusJson()).value("name").toString(), QStringLiteral("w2"));
+        QVERIFY(parse(b->balancesJson()).value("who").toString() != QLatin1String("w"));
+    }
+
     // A job's status read waits; job_finished started another meanwhile, and both settled the job.
     void aJobIsReadOneReadAtATime() {
         start();
