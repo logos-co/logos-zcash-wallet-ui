@@ -45,6 +45,9 @@ constexpr int kAnswerAttempts = 3;
 constexpr int kAnswerRetryMs = 2000;
 // Each call made as the app closes: short, as the host waits for them only a little while.
 constexpr int kUnloadCallMs = 2000;
+// logos_host waits 10 s for the close (its kUnloadGraceMs), then tears the backend down. The
+// close is done before then, whatever is still out; a try that can't settle by then isn't made.
+constexpr int kUnloadBudgetMs = 9000;
 
 // Zatoshis arrive as JSON integers today; accept decimal strings too.
 qint64 zat(const QJsonValue &v) { return v.isString() ? v.toString().toLongLong() : v.toInteger(); }
@@ -203,15 +206,19 @@ void ZcashWalletUiBackend::clearAndRefresh() {
 
 void ZcashWalletUiBackend::onContextReady() {
     QObject::connect(&m_readPoll, &QTimer::timeout, [this] {
-        const bool wasOpen = walletOpen();
-        loadStatus();
-        // Opened elsewhere and the event was missed: Receive would stay empty until a refresh.
-        if (!wasOpen && walletOpen()) loadReceive();
-        loadSync();
-        loadBalances();
-        if (!m_healthReadAge.isValid() || m_healthReadAge.elapsed() >= kHealthPollMs) loadServerHealth();
+        const quint64 wallet = m_walletGen;
+        loadStatus(true);
+        // Opened or switched elsewhere and the event was missed: Receive and the migration would
+        // stay empty until a refresh. The rest of this tick reads the others.
+        if (m_walletGen != wallet && walletOpen()) {
+            loadReceive(true);
+            loadMigration();
+        }
+        loadSync(true);
+        loadBalances(true);
+        if (!m_healthReadAge.isValid() || m_healthReadAge.elapsed() >= kHealthPollMs) loadServerHealth(true);
         // A first read lost to a backend not up yet would skip the first-run choice.
-        if (torUseJson().isEmpty() && !m_torUseUnknown) loadTorUse();
+        if (torUseJson().isEmpty() && !m_torUseUnknown) loadTorUse(true);
         if (migrationLive() && (!m_migrationReadAge.isValid() || m_migrationReadAge.elapsed() >= kMigrationPollMs))
             loadMigration();
         syncHistoryToHeight();
@@ -222,18 +229,23 @@ void ZcashWalletUiBackend::onContextReady() {
     m_unlockExpiry.setSingleShot(true);
     m_unlockExpiry.setTimerType(Qt::PreciseTimer);
     QObject::connect(&m_unlockExpiry, &QTimer::timeout, [this] {
-        if (m_unlocks.expire(unlockNow()))
-            qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock dropped: intents_module gave up on it";
+        const bool dropped = m_unlocks.expire(unlockNow());
+        if (dropped) qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock dropped: intents_module gave up on it";
         answerUnlocks({});
+        if (dropped) release();
     });
     // A request this app asked settled: its result is read off the event's stack.
     modules().bind_intents(kIntentsModule).onSettled([this](const QString &handle) {
         QTimer::singleShot(0, this, [this, handle] { fetchAskResult(handle); });
     });
-    // Armed again: intents_module started over, and nothing it held settles.
+    // Armed again: intents_module started over. Abandoned: it went away for good. Either way
+    // nothing it held settles.
     modules().bind_intents(kIntentsModule).onSubscriptionStatus([this](logos::SubStatus status, std::uint64_t generation) {
-        if (status == logos::SubStatus::Armed && generation > 1)
-            QTimer::singleShot(0, this, [this] { intentsRestarted(); });
+        if ((status == logos::SubStatus::Armed && generation > 1) || status == logos::SubStatus::Abandoned) {
+            ++m_intentsEpoch;
+            const bool gone = status == logos::SubStatus::Abandoned;
+            QTimer::singleShot(0, this, [this, gone] { intentsRestarted(gone); });
+        }
     });
     QObject::connect(&m_sendPoll, &QTimer::timeout, [this] { pollSend(); });
     QObject::connect(&m_migrationJobPoll, &QTimer::timeout, [this] { pollMigrationJob(); });
@@ -241,16 +253,16 @@ void ZcashWalletUiBackend::onContextReady() {
     // read stack and would block the thread delivering its own reply.
     auto &b = modules().zcash_wallet_backend;
     b.onWallet_state_changed([this](QString) { QTimer::singleShot(0, this, [this] { refresh(); }); });
-    b.onSync_progress([this](QString) { QTimer::singleShot(0, this, [this] { loadSync(); }); });
+    b.onSync_progress([this](QString) { QTimer::singleShot(0, this, [this] { loadSync(true); }); });
     // A paid transparent address rotates out, so Receive follows the balance.
     b.onBalance_changed([this](QString) {
-        QTimer::singleShot(0, this, [this] { loadBalances(); loadReceive(); syncHistoryToHeight(); });
+        QTimer::singleShot(0, this, [this] { loadBalances(true); loadReceive(true); syncHistoryToHeight(); });
     });
     // The payload is server_health()'s full reply for the backend's active network.
     b.onServer_health_changed([this](QString payload) {
         QTimer::singleShot(0, this, [this, payload] {
             const QJsonObject o = parse(payload);
-            if (!o.value("ok").toBool()) { loadServerHealth(); return; }
+            if (!o.value("ok").toBool()) { loadServerHealth(true); return; }
             if (o.value("network").toString() != parse(networksJson()).value("active").toString()) return;
             setServerHealthJson(stripOk(payload));
             m_healthReadAge.restart();
@@ -281,6 +293,7 @@ void ZcashWalletUiBackend::onContextReady() {
 
 // Does not clear lastError: it runs right after a failed job, and from events.
 void ZcashWalletUiBackend::refresh() {
+    if (m_unloading) return;
     loadStatus();
     loadRegistry();
     // Before the servers: a driver that waits for them then finds the choice already read.
@@ -294,12 +307,35 @@ void ZcashWalletUiBackend::refresh() {
     loadMigration();
 }
 
-void ZcashWalletUiBackend::loadStatus() {
+bool ZcashWalletUiBackend::beginRead(ReadKind kind, bool periodic, ReadTicket &ticket) {
+    // The app is closing: nothing is read any more.
+    if (m_unloading || (periodic && m_readsOut[kind] > 0)) return false;
+    ++m_readsOut[kind];
+    ticket = {kind, ++m_readSeq[kind], m_readGen, m_walletGen};
+    return true;
+}
+
+bool ZcashWalletUiBackend::endRead(const ReadTicket &ticket) {
+    --m_readsOut[ticket.kind];
+    const bool walletRead = ticket.kind == SyncRead || ticket.kind == BalancesRead || ticket.kind == ReceiveRead
+                            || ticket.kind == HistoryRead;
+    return ticket.n == m_readSeq[ticket.kind] && ticket.gen == m_readGen
+           && (!walletRead || ticket.wallet == m_walletGen);
+}
+
+void ZcashWalletUiBackend::loadStatus(bool periodic) {
+    ReadTicket t;
+    if (!beginRead(StatusRead, periodic, t)) return;
     const QString s = modules().zcash_wallet_backend.wallet_status();
-    if (!ok(s, "status")) return;
-    const bool wasOpen = walletOpen();
+    if (!endRead(t) || !ok(s, "status")) return;
+    const QJsonObject was = parse(statusJson());
     setStatusJson(stripOk(s));
-    if (wasOpen && !walletOpen()) clearWalletReads();
+    const QJsonObject now = parse(statusJson());
+    const bool wasOpen = was.value("open").toBool();
+    if (wasOpen == now.value("open").toBool() && (!wasOpen || was.value("name") == now.value("name"))) return;
+    // Another wallet, or none: the last one's reads still out describe it, not this one.
+    ++m_walletGen;
+    if (wasOpen) clearWalletReads();
 }
 
 // Nothing of a closed wallet may stay on screen for the next one.
@@ -324,22 +360,31 @@ void ZcashWalletUiBackend::clearWalletReads() {
 
 void ZcashWalletUiBackend::loadRegistry() {
     auto &b = modules().zcash_wallet_backend;
+    ReadTicket t;
+    if (!beginRead(RegistryRead, false, t)) return;
     const QString n = b.list_networks();
+    const QString w = m_unloading ? QString() : b.list_wallets();
+    if (!endRead(t) || m_unloading) return;
     if (ok(n, "networks")) setNetworksJson(stripOk(n));
-    const QString w = b.list_wallets();
     setWalletsJson(ok(w, "wallets") ? compact(parse(w).value("wallets")) : QStringLiteral("[]"));
 }
 
-void ZcashWalletUiBackend::loadSync() {
+void ZcashWalletUiBackend::loadSync(bool periodic) {
     if (!walletOpen()) { setSyncJson({}); return; }
+    ReadTicket t;
+    if (!beginRead(SyncRead, periodic, t)) return;
     // Fails only while a wallet closes, so it stays off the error line.
     const QJsonObject o = parse(modules().zcash_wallet_backend.sync_status());
+    if (!endRead(t)) return;
     setSyncJson(o.value("ok").toBool() ? compact(o.value("sync")) : QString());
 }
 
-void ZcashWalletUiBackend::loadBalances() {
+void ZcashWalletUiBackend::loadBalances(bool periodic) {
     if (!walletOpen()) { setBalancesJson({}); return; }
+    ReadTicket t;
+    if (!beginRead(BalancesRead, periodic, t)) return;
     const QString r = modules().zcash_wallet_backend.balances();
+    if (!endRead(t)) return;
     QJsonObject o = parse(r);
     if (!o.value("ok").toBool()) { setBalancesJson({}); ok(r, "balances"); return; }
     o.remove("ok");
@@ -347,13 +392,16 @@ void ZcashWalletUiBackend::loadBalances() {
 }
 
 // Not on the read poll: the first read may derive an address, which waits on the sync thread.
-void ZcashWalletUiBackend::loadReceive() {
+void ZcashWalletUiBackend::loadReceive(bool periodic) {
     if (!walletOpen()) {
         setReceiveJson({}); setShieldedQrJson({}); setTransparentQrJson({});
         m_qrShieldedFor.clear(); m_qrTransparentFor.clear();
         return;
     }
+    ReadTicket t;
+    if (!beginRead(ReceiveRead, periodic, t)) return;
     const QString r = modules().zcash_wallet_backend.receive_info();
+    if (!endRead(t)) return;
     if (!ok(r, "receive")) { setReceiveJson({}); return; }
     const QJsonObject o = parse(r);
     const QString unified = o.value("unified").toString();
@@ -370,7 +418,10 @@ void ZcashWalletUiBackend::loadReceive() {
 }
 
 void ZcashWalletUiBackend::loadServers() {
+    ReadTicket t;
+    if (!beginRead(ServersRead, false, t)) return;
     const QString r = modules().zcash_wallet_backend.servers();
+    if (!endRead(t)) return;
     setServersJson(ok(r, "servers") ? stripOk(r) : QString());
 }
 
@@ -388,14 +439,22 @@ QString ZcashWalletUiBackend::callByName(const char *method, const QVariantList 
 }
 
 // Quiet: "" on any failure, and the view then asks nothing.
-void ZcashWalletUiBackend::loadTorUse() {
-    const QString r = callByName("tor_use", {}, &m_torUseUnknown);
+void ZcashWalletUiBackend::loadTorUse(bool periodic) {
+    ReadTicket t;
+    if (!beginRead(TorUseRead, periodic, t)) return;
+    bool unknown = false;
+    const QString r = callByName("tor_use", {}, &unknown);
+    if (!endRead(t)) return;
+    m_torUseUnknown = unknown;
     setTorUseJson(parse(r).value("ok").toBool() ? stripOk(r) : QString());
 }
 
 // On the read poll, so quiet: the health reply describes its own failures.
-void ZcashWalletUiBackend::loadServerHealth() {
+void ZcashWalletUiBackend::loadServerHealth(bool periodic) {
+    ReadTicket t;
+    if (!beginRead(HealthRead, periodic, t)) return;
     const QString r = modules().zcash_wallet_backend.server_health();
+    if (!endRead(t)) return;
     setServerHealthJson(parse(r).value("ok").toBool() ? stripOk(r) : QString());
     m_healthReadAge.restart();
 }
@@ -443,7 +502,10 @@ void ZcashWalletUiBackend::readHistory(bool quiet) {
         m_historyReadAge.invalidate();
     };
     if (!walletOpen()) { if (!quiet) forget(); return; }
+    ReadTicket t;
+    if (!beginRead(HistoryRead, quiet, t)) return;
     const QString r = modules().zcash_wallet_backend.history(historyPage());
+    if (!endRead(t)) return;
     QJsonObject o = parse(r);
     if (!(quiet ? o.value("ok").toBool() : ok(r, "history"))) { if (!quiet) forget(); return; }
     o.remove("ok");
@@ -461,8 +523,12 @@ void ZcashWalletUiBackend::readHistory(bool quiet) {
 // ---- wallet jobs ---------------------------------------------------------------------------
 
 void ZcashWalletUiBackend::setActiveNetwork(QString network) {
+    if (closing("a network switch")) return;
     setLastError({});
-    if (ok(modules().zcash_wallet_backend.set_active_network(network), "network")) refresh();
+    if (!ok(modules().zcash_wallet_backend.set_active_network(network), "network")) return;
+    // Nothing read for the network before applies now.
+    ++m_readGen;
+    refresh();
 }
 
 // A lifecycle call answers a job id and settles later. One at a time: a second would orphan the first.
@@ -474,13 +540,21 @@ void ZcashWalletUiBackend::track(const QString &reply, const QString &kind, cons
     setPendingJobKind(kind);
     setPendingJobId(id);
     setBusy(true);
-    m_jobPoll.start(kJobPollMs);
+    if (!m_unloading) m_jobPoll.start(kJobPollMs);
 }
 
 void ZcashWalletUiBackend::pollJob() {
     const QString id = pendingJobId();
     if (id.isEmpty()) { m_jobPoll.stop(); setBusy(false); return; }
+    // One read at a time: the timer and job_finished would start another while this one is out.
+    if (m_jobReading || m_unloading) return;
+    m_jobReading = true;
     const QString r = modules().zcash_wallet_backend.job_status(id);
+    m_jobReading = false;
+    // Settled meanwhile, by a read started while this one was out.
+    if (pendingJobId() != id) return;
+    // The app began closing while the read was out: its unlocks are answered, and nothing more starts.
+    if (closing("following the wallet job")) return;
     if (r.isEmpty()) return;  // the call itself failed; ask again on the next tick
     const QJsonObject st = parse(r);
     // A job the backend does not know (it restarted) will never settle.
@@ -506,6 +580,7 @@ void ZcashWalletUiBackend::pollJob() {
 }
 
 void ZcashWalletUiBackend::openWallet(QString name, QString password) {
+    if (closing("open")) return;
     setLastError({});
     if (busy()) {
         say("open: another wallet job is still running");
@@ -519,12 +594,14 @@ void ZcashWalletUiBackend::openWallet(QString name, QString password) {
 }
 
 void ZcashWalletUiBackend::createWallet(QString name, QString password) {
+    if (closing("create")) return;
     setLastError({});
     if (busy()) { say("create: another wallet job is still running"); return; }
     track(modules().zcash_wallet_backend.create_wallet(name, password), "create", name);
 }
 
 void ZcashWalletUiBackend::restoreWallet(QString name, QString password, QString phrase, int birthdayHeight) {
+    if (closing("restore")) return;
     setLastError({});
     if (busy()) { say("restore: another wallet job is still running"); return; }
     const QJsonObject p{{"name", name}, {"password", password}, {"phrase", phrase},
@@ -533,6 +610,7 @@ void ZcashWalletUiBackend::restoreWallet(QString name, QString password, QString
 }
 
 void ZcashWalletUiBackend::changePassword(QString oldPassword, QString newPassword) {
+    if (closing("change password")) return;
     setLastError({});
     if (busy()) { say("change password: another wallet job is still running"); return; }
     track(modules().zcash_wallet_backend.change_password(oldPassword, newPassword), "change password",
@@ -540,6 +618,7 @@ void ZcashWalletUiBackend::changePassword(QString oldPassword, QString newPasswo
 }
 
 void ZcashWalletUiBackend::closeWallet() {
+    if (closing("close")) return;
     setLastError({});
     if (busy()) { say("close: another wallet job is still running"); return; }
     track(modules().zcash_wallet_backend.close_wallet(), "close", parse(statusJson()).value("name").toString());
@@ -547,12 +626,14 @@ void ZcashWalletUiBackend::closeWallet() {
 
 // Returned, not published: the view shows it once and drops it.
 QString ZcashWalletUiBackend::revealSeed(QString password) {
+    if (closing("reveal recovery phrase")) return {};
     setLastError({});
     const QString r = modules().zcash_wallet_backend.reveal_seed(password);
     return ok(r, "recovery phrase") ? parse(r).value("phrase").toString() : QString();
 }
 
 QString ZcashWalletUiBackend::exportViewingKey(QString password) {
+    if (closing("export viewing key")) return {};
     setLastError({});
     const QString r = modules().zcash_wallet_backend.export_viewing_key(password);
     return ok(r, "viewing key") ? parse(r).value("ufvk").toString() : QString();
@@ -572,6 +653,7 @@ bool ZcashWalletUiBackend::clearSettledSend() {
 }
 
 void ZcashWalletUiBackend::prepareSend(QString recipient, QString amountZec, QString memo, bool allowMixedPools) {
+    if (closing("prepare send")) return;
     setSendError({});
     if (!clearSettledSend()) return;
     const QString to = recipient.trimmed();
@@ -591,6 +673,7 @@ void ZcashWalletUiBackend::prepareSend(QString recipient, QString amountZec, QSt
 }
 
 void ZcashWalletUiBackend::shieldAddress(QString address) {
+    if (closing("shield")) return;
     setSendError({});
     if (!clearSettledSend()) return;
     startSend(modules().zcash_wallet_backend.prepare_shielding(address));
@@ -607,6 +690,7 @@ void ZcashWalletUiBackend::startSend(const QString &reply) {
 }
 
 void ZcashWalletUiBackend::adoptSend(const QString &id) {
+    if (closing("following a send")) return;
     m_sendPoll.stop();
     setSendError({});
     setSendRequestId(id);
@@ -617,7 +701,7 @@ void ZcashWalletUiBackend::adoptSend(const QString &id) {
 
 // After a view reload, pick the open send back up rather than leave it to expire unseen.
 void ZcashWalletUiBackend::recoverSend() {
-    if (!sendRequestId().isEmpty()) return;
+    if (!sendRequestId().isEmpty() || m_unloading) return;
     const QJsonObject o = parse(modules().zcash_wallet_backend.list_sends());
     for (const QJsonValue &v : o.value("sends").toArray()) {
         const QJsonObject s = v.toObject();
@@ -628,7 +712,12 @@ void ZcashWalletUiBackend::recoverSend() {
 void ZcashWalletUiBackend::pollSend() {
     const QString id = sendRequestId();
     if (id.isEmpty()) { m_sendPoll.stop(); return; }
+    if (m_sendReading || m_unloading) return;
+    m_sendReading = true;
     const QString r = modules().zcash_wallet_backend.send_status(id);
+    m_sendReading = false;
+    // Dismissed, cancelled or replaced while the read was out: it describes a send gone from screen.
+    if (sendRequestId() != id || closing("following a send")) return;
     if (r.isEmpty()) return;  // the call itself failed; ask again on the next tick
     QJsonObject o = parse(r);
     if (!o.value("ok").toBool()) {
@@ -655,20 +744,25 @@ void ZcashWalletUiBackend::pollSend() {
 }
 
 void ZcashWalletUiBackend::approveSend(QString password) {
+    if (closing("approve send")) return;
     setSendError({});
     const QString id = sendRequestId();
     if (id.isEmpty()) return;
     const QJsonObject o = parse(modules().zcash_wallet_backend.approve_send(id, password));
+    if (sendRequestId() != id) return;  // off the screen meanwhile
     if (!o.value("ok").toBool())
         setSendError(o.value("error").toString(QStringLiteral("the wallet backend did not answer")));
+    if (closing("following the approved send")) return;
     m_sendPoll.start(kSendPollMs);
     pollSend();
 }
 
 void ZcashWalletUiBackend::cancelSend() {
+    if (closing("cancel send")) return;
     const QString id = sendRequestId();
     if (id.isEmpty()) return;
     const QJsonObject o = parse(modules().zcash_wallet_backend.cancel_send(id));
+    if (sendRequestId() != id) return;  // off the screen meanwhile
     if (!o.value("ok").toBool()) {
         // Refused once signing began: keep the send on screen rather than claim it was cancelled.
         setSendError(o.value("error").toString(QStringLiteral("the wallet backend did not answer")));
@@ -695,6 +789,7 @@ bool ZcashWalletUiBackend::migrationLive() const {
 
 // Asynchronous: migration_status() waits on the wallet thread, which may be scanning or proving.
 void ZcashWalletUiBackend::loadMigration() {
+    if (m_unloading) return;
     if (!walletOpen()) { setMigrationJson({}); return; }
     // One read at a time; a callback lost for 30 s no longer blocks the next.
     if (m_migrationReading && m_migrationReadAge.isValid() && m_migrationReadAge.elapsed() < kMigrationPollMs) return;
@@ -723,21 +818,39 @@ void ZcashWalletUiBackend::applyMigrationEvent(const QString &payload) {
     if (ev.contains("status")) loadMigration();
 }
 
+void ZcashWalletUiBackend::startMigrationStep(const QString &kind, const std::function<QString()> &call) {
+    m_migrationStarting = true;
+    setMigrationJobKind(kind);
+    const QString reply = call();
+    m_migrationStarting = false;
+    trackMigration(reply, kind);
+}
+
 void ZcashWalletUiBackend::trackMigration(const QString &reply, const QString &kind) {
     const QJsonObject o = parse(reply);
     const QString id = o.value("jobId").toString();
     if (!o.value("ok").toBool() || id.isEmpty()) {
+        setMigrationJobKind({});
         setMigrationError(o.value("error").toString(QStringLiteral("the wallet backend did not answer")));
         return;
     }
     m_migrationJobId = id;
     setMigrationJobKind(kind);
-    m_migrationJobPoll.start(kJobPollMs);
+    if (!m_unloading) m_migrationJobPoll.start(kJobPollMs);
 }
 
 void ZcashWalletUiBackend::pollMigrationJob() {
-    if (m_migrationJobId.isEmpty()) { m_migrationJobPoll.stop(); setMigrationJobKind({}); return; }
-    const QString r = modules().zcash_wallet_backend.job_status(m_migrationJobId);
+    if (m_migrationJobId.isEmpty()) {
+        m_migrationJobPoll.stop();
+        if (!m_migrationStarting) setMigrationJobKind({});
+        return;
+    }
+    if (m_migrationJobReading || m_unloading) return;
+    const QString id = m_migrationJobId;
+    m_migrationJobReading = true;
+    const QString r = modules().zcash_wallet_backend.job_status(id);
+    m_migrationJobReading = false;
+    if (m_migrationJobId != id || closing("following the migration step")) return;  // settled meanwhile
     if (r.isEmpty()) return;  // the call itself failed; ask again on the next tick
     const QJsonObject st = parse(r);
     const QString state = st.value("ok").toBool() ? st.value("state").toString() : QStringLiteral("failed");
@@ -772,54 +885,72 @@ void ZcashWalletUiBackend::dropPlan() {
 // The core runs one migration step at a time; a second would race the first.
 bool ZcashWalletUiBackend::migrationIdle() {
     setMigrationError({});
-    if (m_migrationJobId.isEmpty()) return true;
+    if (m_migrationJobId.isEmpty() && !m_migrationStarting) return true;
     setMigrationError(QStringLiteral("A migration step is still running."));
     return false;
 }
 
 void ZcashWalletUiBackend::planMigration() {
+    if (closing("plan migration")) return;
     if (!migrationIdle()) return;
     dropPlan();
-    trackMigration(modules().zcash_wallet_backend.prepare_migration("private"), "plan");
+    startMigrationStep("plan", [this] { return modules().zcash_wallet_backend.prepare_migration("private"); });
 }
 
 void ZcashWalletUiBackend::migrateNow() {
+    if (closing("migrate now")) return;
     setSendError({});
     if (!clearSettledSend()) return;
     startSend(modules().zcash_wallet_backend.prepare_migration("now"));
 }
 
 void ZcashWalletUiBackend::approveMigration(QString password) {
+    if (closing("approve migration")) return;
     if (!migrationIdle()) return;
     if (m_planId.isEmpty()) { setMigrationError(QStringLiteral("There is no plan to approve: plan the migration again.")); return; }
-    trackMigration(modules().zcash_wallet_backend.approve_migration(m_planId, m_planDigest, password), "approve");
+    startMigrationStep("approve", [&] {
+        return modules().zcash_wallet_backend.approve_migration(m_planId, m_planDigest, password);
+    });
 }
 
 void ZcashWalletUiBackend::pauseMigration() {
-    if (migrationIdle()) trackMigration(modules().zcash_wallet_backend.pause_migration(), "pause");
+    if (closing("pause migration")) return;
+    if (migrationIdle()) startMigrationStep("pause", [this] { return modules().zcash_wallet_backend.pause_migration(); });
 }
 
 void ZcashWalletUiBackend::resumeMigration() {
-    if (migrationIdle()) trackMigration(modules().zcash_wallet_backend.resume_migration(), "resume");
+    if (closing("resume migration")) return;
+    if (migrationIdle()) startMigrationStep("resume", [this] { return modules().zcash_wallet_backend.resume_migration(); });
 }
 
 void ZcashWalletUiBackend::cancelMigration() {
-    if (migrationIdle()) trackMigration(modules().zcash_wallet_backend.cancel_migration(), "cancel");
+    if (closing("cancel migration")) return;
+    if (migrationIdle()) startMigrationStep("cancel", [this] { return modules().zcash_wallet_backend.cancel_migration(); });
 }
 
-void ZcashWalletUiBackend::dismissMigrationPlan() {
+bool ZcashWalletUiBackend::dismissMigrationPlan() {
+    // Approving signs the run's transactions, which go out on schedule: the plan stays until the
+    // approval settles, its first call included. The view's Cancel is off meanwhile, but its copy
+    // of the job lags.
+    if (migrationJobKind() == QLatin1String("approve")) {
+        qInfo() << "zcash_wallet_ui: the migration plan stays while its approval signs";
+        return false;
+    }
     dropPlan();
     setMigrationError({});
+    return true;
 }
 
 // ---- receiving and network -----------------------------------------------------------------
 
 // { ok, valid, kind, shielded, receivers? } or { ok, valid: false, reason } on the active network.
 QString ZcashWalletUiBackend::addressValid(QString text) {
+    if (closing("address check")) return {};
     return modules().zcash_wallet_backend.address_valid(text.trimmed());
 }
 
 void ZcashWalletUiBackend::newAddress() {
+    if (closing("new address")) return;
     setLastError({});
     if (ok(modules().zcash_wallet_backend.new_address(), "new address")) loadReceive();
 }
@@ -828,26 +959,33 @@ void ZcashWalletUiBackend::newAddress() {
 
 namespace {
 const QString kLocked = QStringLiteral("Close the wallet to change these settings.");
+const QString kClosing = QStringLiteral("The app is closing.");
+const QString kChanged = QStringLiteral("The settings changed meanwhile: look them over and try again.");
 }
 
 // Reloads what the change touched and returns the refusal, if any.
 QString ZcashWalletUiBackend::settingsChange(const QString &reply) {
+    const QJsonObject o = parse(reply);
+    // Nothing read before the change applies now.
+    if (o.value("ok").toBool()) ++m_readGen;
     loadServers();
     loadServerHealth();
-    const QJsonObject o = parse(reply);
     return o.value("ok").toBool() ? QString() : o.value("error").toString(QStringLiteral("the wallet backend did not answer"));
 }
 
 // Also answers the first-run choice. The node refuses it while any wallet is open.
 QString ZcashWalletUiBackend::setTorUse(QString mode) {
+    if (closing("Tor use")) return kClosing;
     if (walletOpen()) return kLocked;
     const QString r = callByName("set_tor_use", {mode});
+    if (parse(r).value("ok").toBool()) ++m_readGen;
     loadTorUse();
     return settingsChange(r);
 }
 
 // "direct" is no proxy, for regtest: elsewhere going without Tor is torUse none.
 QString ZcashWalletUiBackend::setProxy(QString proxy) {
+    if (closing("proxy")) return kClosing;
     if (walletOpen()) return kLocked;
     proxy = proxy.trimmed();
     const QJsonObject cfg{{"proxy", proxy}, {"proxyRequired", proxy != QLatin1String("direct")}};
@@ -856,8 +994,15 @@ QString ZcashWalletUiBackend::setProxy(QString proxy) {
 
 // The list as set_servers takes it, `edit` applied; the node module validates the result.
 QString ZcashWalletUiBackend::editServers(const std::function<QString(QJsonArray &)> &edit) {
+    if (closing("servers")) return kClosing;
     if (walletOpen()) return kLocked;
+    const quint64 gen = m_readGen;
     const QJsonObject current = parse(modules().zcash_wallet_backend.servers());
+    // The read nests. set_servers writes to the network active when it lands, so a switch, another
+    // save, an open or the close meanwhile would write this list where it doesn't belong.
+    if (closing("servers")) return kClosing;
+    if (walletOpen()) return kLocked;
+    if (m_readGen != gen) return kChanged;
     if (!current.value("ok").toBool()) return current.value("error").toString(QStringLiteral("the wallet backend did not answer"));
     QJsonArray list;
     for (const QJsonValue &v : current.value("servers").toArray()) {
@@ -933,14 +1078,17 @@ QString ZcashWalletUiBackend::setServerTor(QString id, bool tor) {
 
 // The backend only notes it, so the answer is not awaited.
 void ZcashWalletUiBackend::watchServers(bool on) {
+    if (m_unloading) return;
     modules().zcash_wallet_backend.watch_serversAsync(on, [](QString) {});
 }
 
 // ---- the local node ------------------------------------------------------------------------
 
 QString ZcashWalletUiBackend::setLocalNode(bool enabled) {
+    if (closing("local node")) return kClosing;
     if (walletOpen()) return kLocked;
     const QJsonObject o = parse(modules().zcash_wallet_backend.set_local_node(enabled));
+    if (o.value("ok").toBool()) ++m_readGen;
     loadServers();
     refreshLocalNode();
     return o.value("ok").toBool() ? QString() : o.value("error").toString(QStringLiteral("the wallet backend did not answer"));
@@ -948,6 +1096,7 @@ QString ZcashWalletUiBackend::setLocalNode(bool enabled) {
 
 // A settings change the pinned backend may predate: an older one says so instead of failing quietly.
 QString ZcashWalletUiBackend::settingsByName(const char *method, const QVariantList &args) {
+    if (closing(method)) return kClosing;
     if (walletOpen()) return kLocked;
     bool unknown = false;
     const QString r = callByName(method, args, &unknown);
@@ -975,6 +1124,7 @@ QString ZcashWalletUiBackend::applyPreset(QString name) {
 
 // Asynchronous: with zebrad_module absent the node module waits 1.5 s for it.
 void ZcashWalletUiBackend::refreshLocalNode() {
+    if (m_unloading) return;
     if (m_localNodeReading && m_localNodeReadAge.isValid() && m_localNodeReadAge.elapsed() < kLocalNodeReadMs) return;
     m_localNodeReading = true;
     m_localNodeReadAge.restart();
@@ -1001,15 +1151,19 @@ QString ZcashWalletUiBackend::deliver(const QString &dispatch, const QString &in
                                       const QString &paramsJson, const QString &requester) {
     const bool manage = intent == QLatin1String("zcash.accounts.manage");
     if (!manage && intent != QLatin1String("zcash.wallet.unlock")) return QStringLiteral("{\"ok\":false}");
+    // The close is done (unloadFinished(), or Synchronous): the host may tear the backend down
+    // before an answer goes out, so it is refused instead of taken.
+    if (m_unloadDone) {
+        qInfo().noquote() << "zcash_wallet_ui: refused" << intent << "for" << requester << "as the app has closed";
+        return QStringLiteral("{\"ok\":false}");
+    }
+    // Held from here until its answer settles: the close waits for it.
+    hold();
     if (m_unloading) {
-        // Closed already: refused, and its asker waits out intents_module's deadline.
-        if (m_unloadWaits == 0) return QStringLiteral("{\"ok\":false}");
-        // Closing: answered cancelled, and the close waits for that answer.
-        ++m_unloadWaits;
-        QTimer::singleShot(0, this, [this, dispatch] {
-            answerOnUnload(dispatch, false, QStringLiteral("cancelled"));
-            unloadWaitDone();
-        });
+        // Answered cancelled. Refused instead, intents_module wouldn't end the request, and its
+        // asker would wait for the broker's deadline.
+        qInfo().noquote() << "zcash_wallet_ui:" << intent << "for" << requester << "answered cancelled: the app is closing";
+        QTimer::singleShot(0, this, [this, dispatch] { respondIntent(dispatch, false, QStringLiteral("cancelled")); });
         return QStringLiteral("{\"ok\":true}");
     }
     // Taken at once and handled after this call returns, unless the app closes first.
@@ -1025,20 +1179,41 @@ QString ZcashWalletUiBackend::deliver(const QString &dispatch, const QString &in
         return QStringLiteral("{\"ok\":true}");
     }
     const QString wallet = parse(paramsJson).value("wallet").toString();
-    QTimer::singleShot(0, this, [this, dispatch, wallet, requester] {
-        if (m_arriving.remove(dispatch)) takeUnlock(dispatch, wallet, requester);
+    const quint64 epoch = m_intentsEpoch;
+    QTimer::singleShot(0, this, [this, dispatch, wallet, requester, epoch] {
+        if (m_arriving.remove(dispatch)) takeUnlock(dispatch, wallet, requester, epoch);
     });
     return QStringLiteral("{\"ok\":true}");
 }
 
 // A wallet already open answers at once; otherwise the request waits for the person.
-void ZcashWalletUiBackend::takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester) {
+void ZcashWalletUiBackend::takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester,
+                                      quint64 epoch) {
+    // intents_module started over or went away since: nobody waits for the answer, and
+    // intentsRestarted(), run inside the status read, missed this one.
+    const auto gone = [&] {
+        if (epoch == m_intentsEpoch) return false;
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "dropped: intents_module started over";
+        release();
+        return true;
+    };
+    if (gone()) return;
     if (wallet.isEmpty()) {
         qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "names no wallet";
         respondIntent(dispatch, false, QStringLiteral("bad_request"));
         return;
     }
+    const quint64 walletGen = m_walletGen;
     loadStatus();
+    // Another wallet, or none, and the event was missed: its reads were cleared, so read them.
+    if (m_walletGen != walletGen) QTimer::singleShot(0, this, [this] { refresh(); });
+    if (gone()) return;
+    // The app began closing while the status was read: the close answered what it held, not this.
+    if (m_unloading) {
+        qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock for" << requester << "answered cancelled: the app is closing";
+        respondIntent(dispatch, false, QStringLiteral("cancelled"));
+        return;
+    }
     const QString open = walletOpen() ? parse(statusJson()).value("name").toString() : QString();
     // An open running now for the same wallet answers this request too.
     const bool opening = busy() && pendingJobKind() == QLatin1String("open");
@@ -1081,101 +1256,137 @@ qint64 ZcashWalletUiBackend::unlockNow() {
 }
 
 void ZcashWalletUiBackend::respondIntent(const QString &dispatch, bool ok, const QString &error) {
-    if (dispatch.isEmpty()) return;
-    sendIntentAnswer(dispatch, ok, ok ? QString() : error, 1);
+    sendIntentAnswer(dispatch, ok, ok ? QString() : error, 1, false);
 }
 
-void ZcashWalletUiBackend::sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt) {
-    if (!isContextReady()) {
+// Each try is short once the app closes, and the one after a failure then goes at once, as the
+// last, if it can settle before the close's deadline: the close waits for it, and the host only a
+// little while for the close.
+void ZcashWalletUiBackend::sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt, bool last) {
+    if (dispatch.isEmpty() || !isContextReady()) {
         qWarning().noquote() << "zcash_wallet_ui: no intents_module to answer" << dispatch;
+        release();
         return;
     }
     modules().bind_intents(kIntentsModule).respondAsyncResult(dispatch, ok, QStringLiteral("{}"), error,
-        [this, dispatch, ok, error, attempt](logos::AsyncResult<QString> res) {
-            // A reply either way is final. Refused means intents_module no longer waits for this
-            // answer (answered already, withdrawn by its asker, or past its deadline).
-            if (res.ok() && !res.value.isEmpty()) {
-                if (!parse(res.value).value("ok").toBool())
-                    qInfo().noquote() << "zcash_wallet_ui: intents_module did not take the answer to" << dispatch;
-                return;
-            }
-            // No reply: the answer may not have arrived. Sending it again is safe, because a
-            // second copy of one that did arrive is refused.
-            if (attempt >= kAnswerAttempts) {
-                qWarning().noquote() << "zcash_wallet_ui: could not answer" << dispatch << "after" << attempt << "tries";
-                return;
-            }
-            if (m_unloading) {
-                answerOnUnload(dispatch, ok, error);
-                return;
-            }
-            // Held until then, so a close in the meantime sends it.
-            m_answersDue.insert(dispatch, {ok, error});
-            QTimer::singleShot(kAnswerRetryMs * attempt, this, [this, dispatch, attempt] {
-                if (!m_answersDue.contains(dispatch)) return;
-                const DueAnswer due = m_answersDue.take(dispatch);
-                sendIntentAnswer(dispatch, due.ok, due.error, attempt + 1);
+        [this, dispatch, ok, error, attempt, last](logos::AsyncResult<QString> res) {
+            QTimer::singleShot(0, this, [this, dispatch, ok, error, attempt, last, res] {
+                // A reply either way is final. Refused means intents_module no longer waits for this
+                // answer (answered already, withdrawn by its asker, or past its deadline).
+                if (res.ok() && !res.value.isEmpty()) {
+                    if (!parse(res.value).value("ok").toBool())
+                        qInfo().noquote() << "zcash_wallet_ui: intents_module did not take the answer to" << dispatch;
+                    release();
+                    return;
+                }
+                // No reply: the answer may not have arrived. Sending it again is safe, because a
+                // second copy of one that did arrive is refused.
+                const bool noTime = m_unloading && m_unloadClock.elapsed() + kUnloadCallMs > kUnloadBudgetMs;
+                if (last || attempt >= kAnswerAttempts || noTime) {
+                    qWarning().noquote() << "zcash_wallet_ui: could not answer" << dispatch << "after" << attempt << "tries";
+                    release();
+                    return;
+                }
+                if (m_unloading) {
+                    sendIntentAnswer(dispatch, ok, error, attempt + 1, true);
+                    return;
+                }
+                // Kept until then, so a close in the meantime sends it at once.
+                m_answersDue.insert(dispatch, {ok, error, attempt});
+                QTimer::singleShot(kAnswerRetryMs * attempt, this, [this, dispatch] {
+                    if (!m_answersDue.contains(dispatch)) return;
+                    const DueAnswer due = m_answersDue.take(dispatch);
+                    sendIntentAnswer(dispatch, due.ok, due.error, due.attempt + 1, false);
+                });
             });
         },
-        Timeout(kIntentsCallMs));
+        Timeout(m_unloading ? kUnloadCallMs : kIntentsCallMs));
 }
 
-void ZcashWalletUiBackend::intentsRestarted() {
+void ZcashWalletUiBackend::intentsRestarted(bool gone) {
     if (m_unloading) return;
     qInfo() << "zcash_wallet_ui: intents_module started over; its requests are gone";
     // Delivered: no asker is left to answer, so the unlock on screen comes down unanswered.
-    m_unlocks.forget();
+    const std::size_t dropped = m_unlocks.forget();
     answerUnlocks({});
-    // Asked: none of it settles now.
-    for (const QString &intent : m_asks.keys())
-        if (!m_asks.value(intent).handle.isEmpty())
+    for (std::size_t i = 0; i < dropped; ++i) release();
+    // Asked: none of it settles now. Gone for good, nor does an ask whose request() reply is still
+    // to come: that reply counts as a replaced ask's. Started over, that ask may have gone to the
+    // new one, and a reply from the old one ends it as failed anyway.
+    for (const QString &intent : m_asks.keys()) {
+        Ask &ask = m_asks[intent];
+        if (!ask.handle.isEmpty()) finishAsk(intent, QStringLiteral("failed"));
+        else if (gone && ask.asking.waiting(ask.number)) {
+            ++ask.number;
             finishAsk(intent, QStringLiteral("failed"));
+        }
+    }
 }
 
+// Every delivery taken is answered, or waits for an answer already sent; each answer's last try
+// is short. Done once all of them, and the withdrawals, have settled: answers in flight, retries
+// and deliveries taken during the close included. Or at kUnloadBudgetMs, inside the host's grace.
 LogosShutdown ZcashWalletUiBackend::aboutToUnload() {
-    // Done once intents_module has replied to each call below, or each has timed out. The 1 is
-    // held until this returns, so no reply can finish the close before then.
     m_unloading = true;
-    m_unloadWaits = 1;
+    m_unloadClock.start();
+    // Held until this returns, so no reply can finish the close before then.
+    hold();
+    // Nothing new starts: no poll, no read, no slot's call (closing()).
+    m_readPoll.stop();
+    m_jobPoll.stop();
+    m_sendPoll.stop();
+    m_migrationJobPoll.stop();
     m_unlockExpiry.stop();
     // Taken, not handled yet: nothing here will handle them now.
     for (const QString &dispatch : std::exchange(m_arriving, QSet<QString>()))
-        answerOnUnload(dispatch, false, QStringLiteral("cancelled"));
+        respondIntent(dispatch, false, QStringLiteral("cancelled"));
     // Waiting to be sent again: a last try now.
-    for (auto it = m_answersDue.cbegin(); it != m_answersDue.cend(); ++it)
-        answerOnUnload(it.key(), it->ok, it->error);
-    m_answersDue.clear();
+    const QHash<QString, DueAnswer> due = std::exchange(m_answersDue, {});
+    for (auto it = due.cbegin(); it != due.cend(); ++it)
+        sendIntentAnswer(it.key(), it->ok, it->error, it->attempt + 1, true);
     for (const UnlockBook::Answer &a : m_unlocks.closeAll("the app closed"))
-        answerOnUnload(QString::fromStdString(a.dispatch), false, QStringLiteral("cancelled"));
+        respondIntent(QString::fromStdString(a.dispatch), false, QStringLiteral("cancelled"));
     for (auto it = m_asks.begin(); it != m_asks.end(); ++it) {
         // A reply still to come, replaced or not, is waited for and withdraws what intents_module
         // took (asked()); an open request is withdrawn now.
-        m_unloadWaits += it->asking.close();
+        m_held += it->asking.close();
         withdrawOnUnload(it->handle, it->receipt);
         ++it->number;
         it->handle.clear();
         it->receipt.clear();
     }
-    return --m_unloadWaits == 0 ? LogosShutdown::Synchronous : LogosShutdown::Asynchronous;
+    release();
+    if (m_unloadDone) return LogosShutdown::Synchronous;
+    QTimer::singleShot(kUnloadBudgetMs, Qt::PreciseTimer, this, [this] { unloadDeadline(); });
+    return LogosShutdown::Asynchronous;
 }
 
-void ZcashWalletUiBackend::unloadWaitDone() {
-    if (--m_unloadWaits == 0)
-        unloadFinished();
+void ZcashWalletUiBackend::unloadDeadline() {
+    if (m_unloadDone) return;
+    qWarning().noquote() << "zcash_wallet_ui: the close is done with" << m_held << "answers or withdrawals still out";
+    m_held = 0;
+    m_unloadDone = true;
+    unloadFinished();
 }
 
-void ZcashWalletUiBackend::answerOnUnload(const QString &dispatch, bool ok, const QString &error) {
-    if (dispatch.isEmpty() || m_unloadWaits == 0 || !isContextReady()) return;
-    ++m_unloadWaits;
-    modules().bind_intents(kIntentsModule).respondAsyncResult(dispatch, ok, QStringLiteral("{}"),
-        ok ? QString() : error, [this](logos::AsyncResult<QString>) { unloadWaitDone(); }, Timeout(kUnloadCallMs));
+bool ZcashWalletUiBackend::closing(const char *what) const {
+    if (!m_unloading) return false;
+    qInfo().noquote() << "zcash_wallet_ui:" << what << "not started: the app is closing";
+    return true;
+}
+
+void ZcashWalletUiBackend::release() {
+    if (m_held > 0) --m_held;
+    if (!m_unloading || m_held > 0 || m_unloadDone) return;
+    m_unloadDone = true;
+    unloadFinished();
 }
 
 void ZcashWalletUiBackend::withdrawOnUnload(const QString &handle, const QString &receipt) {
-    if (handle.isEmpty() || m_unloadWaits == 0 || !isContextReady()) return;
-    ++m_unloadWaits;
+    if (handle.isEmpty() || !isContextReady()) return;
+    hold();
     modules().bind_intents(kIntentsModule).cancelAsyncResult(handle, receipt,
-        [this](logos::AsyncResult<QString>) { unloadWaitDone(); }, Timeout(kUnloadCallMs));
+        [this](logos::AsyncResult<QString>) { QTimer::singleShot(0, this, [this] { release(); }); }, Timeout(kUnloadCallMs));
 }
 
 void ZcashWalletUiBackend::withdraw(const QString &handle, const QString &receipt) {
@@ -1236,7 +1447,7 @@ void ZcashWalletUiBackend::asked(const QString &intent, int number, bool answere
         fetchAskResult(handle);  // it may have settled before this reply
         break;
     }
-    if (awaited) unloadWaitDone();
+    if (awaited) release();
 }
 
 // Unsettled, it waits for the settled event; settled twice (event and reply), it ends once.

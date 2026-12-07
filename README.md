@@ -101,10 +101,14 @@ when `intents_module` gives up on it (10 minutes) is dropped unanswered, and an 
 a plain open, without the line saying another app asked. Both are answered only through
 `intents_module`: an app asking on Basecamp's QML intent path gets no answer, and its request
 times out. An answer whose call to `intents_module` gets no reply is sent again, up to three
-tries. If `intents_module` restarts, its requests go with it, and an unlock on screen comes down
-unanswered. When the app closes, every request it holds or is handed meanwhile is answered
-`cancelled`, and an answer waiting for another try gets its last one. An app that withdraws its
-unlock doesn't take it off the screen: `intents_module` doesn't tell a provider yet
+tries. If `intents_module` restarts or goes away, its requests go with it: an unlock on screen comes
+down unanswered, and one still being taken is dropped. When the app closes, every request it holds or is handed meanwhile is
+answered `cancelled`, and an answer waiting for another try gets its last one. The close lasts
+until every answer has settled, those already on their way included, but ends within 9 s, inside
+the 10 s the host waits for it; a try sent during the close waits 2 s at most, and none starts
+that couldn't settle by then. One handed over once the close is done is refused, as an answer could no longer
+go out. An app that withdraws its unlock doesn't take it off the screen: `intents_module` doesn't
+tell a provider yet
 ([logos-intents-module#14](https://github.com/logos-co/logos-intents-module/issues/14)), and the
 wallet's answer is then dropped.
 
@@ -114,7 +118,8 @@ the app asked is not installed or the request did not go through. A newer ask wi
 intent's earlier request, even one `intents_module` has not replied to yet, and closing the app
 withdraws all of them. A request whose result can't be read (no reply after three tries, or
 `intents_module` no longer knowing it) is withdrawn and ends as `failed`; one `intents_module`
-held when it restarted ends as `failed` too.
+held when it restarted or went away ends as `failed` too, as does one it was still replying to
+when it went away for good.
 A Zcash Zebra Node or Tor app that answers only on the QML path no longer answers these. CI fails
 if the view's QML asks or answers an intent itself.
 
@@ -126,6 +131,8 @@ nix run .#ui-tests      # tests/*.mjs in Basecamp's standalone mode, beside test
 nix build .#checks.<system>.intent-provider   # the backend module takes deliveries and provides both
 nix build .#checks.<system>.unlock-book       # zcash.wallet.unlock's bookkeeping, without Qt
 nix build .#checks.<system>.intent-replies    # what intents_module's replies to the backend's asks mean
+nix build .#checks.<system>.backend           # the backend's slots and deliveries against a fake
+                        # zcash_wallet_backend and intents_module (tests/backend)
 qml -I <qt>/lib/qt-6/qml -I ../logos-design-system/src/qml ci/states.qml   # the view against a fake
                         # backend: first run, chain source, intents, and every screen at a phone's width
 ```

@@ -136,7 +136,8 @@ static void a_restart_drops_every_request_unanswered() {
     EXPECT(b.take("a", "savings", "", "", "", 0).empty());
     EXPECT(b.openSent("savings", "job1", "").empty());
     EXPECT(b.take("b", "travel", "", "job1", "savings", 1).empty());
-    b.forget();
+    EXPECT(b.forget() == 2);
+    EXPECT(b.forget() == 0);
     EXPECT(b.shownDispatch().empty() && b.job().empty() && b.shownDeadline() == 0);
     EXPECT(b.jobSettled("job1", true, "savings", "done").empty());
 }

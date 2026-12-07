@@ -87,7 +87,9 @@ Item {
         function pauseMigration() {}
         function resumeMigration() {}
         function cancelMigration() {}
-        function dismissMigrationPlan() {}
+        // True: the plan is put away. False: kept, as its approval signs.
+        property bool keepPlan: false
+        function dismissMigrationPlan() { note("dismissMigrationPlan", []); return !keepPlan }
         function newAddress() {}
         function addressValid(t) { return JSON.stringify({ ok: true, valid: false, reason: "not an address" }) }
         function refreshHistory() {}
@@ -751,6 +753,37 @@ Item {
         function (v) {},
         function (v) { ["reviewSheet", "migrationReviewSheet"].forEach(function (n) { scene.dialogCheck(n, true) })
                        fake.sendRequestId = ""; fake.sendStatusJson = "{}"; fake.migrationPlanJson = "" },
+        // ---- the migration review while its approval signs ----
+        function (v) {
+            fake.migrationPlanJson = JSON.stringify({ migratingZec: "5", feeTotalZec: "0.0012", amountsMadePublicZec: ["1"],
+                transfers: 1, preparationTransactions: 0, firstBroadcast: 1764800000, lastBroadcast: 1764800000, expiresAt: 1764900000,
+                schedule: [{ broadcastHeight: 3050100, expiryHeight: 3050200 }], digest: "d2" })
+            fake.migrationJobKind = "approve"
+        },
+        function (v) {
+            expect("the migration review stays while its approval signs: Cancel is off",
+                   [shown("migrationReviewSheet"), prop("dismissMigrationPlanButton", "enabled"), prop("approveMigrationButton", "text")],
+                   [true, false, "Signing…"])
+            fake.migrationJobKind = ""
+        },
+        function (v) {
+            expect("...and on once the approval settles", prop("dismissMigrationPlanButton", "enabled"), true)
+            // The backend keeps the plan when its approval began before the view heard of it.
+            fake.keepPlan = true
+            click("dismissMigrationPlanButton")
+        },
+        // Past the sheet's close animation, so a close would show.
+        function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {},
+        function (v) {
+            expect("a Cancel the backend refuses keeps the migration review", shown("migrationReviewSheet"), true)
+            fake.keepPlan = false
+            click("dismissMigrationPlanButton")
+        },
+        function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {}, function (v) {},
+        function (v) {
+            expect("...and one it takes closes it", shown("migrationReviewSheet"), false)
+            fake.migrationPlanJson = ""
+        },
         // ---- a desktop's width again: dialogs in place, not sheets ----
         function (v) { scene.width = 1280 },
         function (v) {},

@@ -42,6 +42,24 @@ jobs:
       - name: Build plugin and package
         run: nix build -L .#lgx
 
+  checks:
+    name: backend slots and bookkeeping (nix flake checks)
+    environment: ${{ github.ref == 'refs/heads/master' && 'public-cache' || '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix and set up the shared cache
+        uses: logos-co/setup-nix-cache-action@v1
+        with:
+          attic-token-ci: ${{ secrets.ATTIC_TOKEN_CI }}
+          attic-token-public: ${{ secrets.ATTIC_TOKEN_PUBLIC }}
+
+      - name: The backend's slots and deliveries against fakes; the unlocks' and asks' bookkeeping
+        run: |
+          nix build -L .#checks.x86_64-linux.backend .#checks.x86_64-linux.unlock-book \
+            .#checks.x86_64-linux.intent-replies
+
   secret-prop:
     name: no secret may be declared as a PROP
     runs-on: ubuntu-latest
@@ -62,18 +80,20 @@ jobs:
           printf '    PROP(QString newPassword="" READONLY)\n    PROP(QString viewingKeyJson="" READONLY)\n' > /tmp/bad.rep
           [ "$(grep -cEi "$pat" /tmp/bad.rep)" = 2 ] \
             || { echo "::error::the tripwire no longer detects a secret PROP"; exit 1; }
-          # ...and the SLOTs this surface is allowed to declare stay allowed.
+          # ...and the SLOTs this surface is allowed to declare stay allowed. grep exits 0 on a
+          # match, 1 on none, and more on an error, which is no answer: it fails too.
           printf '    SLOT(QString revealSeed(QString password))\n    SLOT(QString exportViewingKey(QString password))\n' > /tmp/ok.rep
-          if grep -qEi "$pat" /tmp/ok.rep; then
-            echo "::error::the tripwire now refuses a permitted SLOT"; exit 1
-          fi
+          rc=0; grep -qEi "$pat" /tmp/ok.rep || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::the tripwire refuses a permitted SLOT, or grep failed (exit $rc)"; exit 1; }
 
-          if grep -nEi "$pat" src/zcash_wallet_ui.rep; then
-            echo "::error::a secret is declared as a PROP above: pass it as a SLOT argument, or"
-            echo "::error::return it from a SLOT and drop it after display."
-            exit 1
-          fi
-          echo "NO_SECRET_PROP"
+          rc=0; grep -nEi "$pat" src/zcash_wallet_ui.rep || rc=$?
+          case $rc in
+            0) echo "::error::a secret is declared as a PROP above: pass it as a SLOT argument, or"
+               echo "::error::return it from a SLOT and drop it after display."
+               exit 1 ;;
+            1) echo "NO_SECRET_PROP" ;;
+            *) echo "::error::grep failed (exit $rc), so the .rep was not checked"; exit 1 ;;
+          esac
 
   qml-intents:
     name: no intents in the view's QML
@@ -95,11 +115,15 @@ jobs:
           [ "$(grep -cE "$pat" /tmp/bad.qml)" = 3 ] \
             || { echo "::error::the tripwire no longer detects a QML intent"; exit 1; }
 
-          if grep -rnE --include='*.qml' --include='*.js' "$pat" qml; then
-            echo "::error::the view asks or answers an intent above: do it in the backend, through intents_module."
-            exit 1
-          fi
-          echo "NO_QML_INTENTS"
+          # grep exits 0 on a match, 1 on none, and more on an error (an unreadable file), which is no
+          # answer: it fails too.
+          rc=0; grep -rnE --include='*.qml' --include='*.js' "$pat" qml || rc=$?
+          case $rc in
+            0) echo "::error::the view asks or answers an intent above: do it in the backend, through intents_module."
+               exit 1 ;;
+            1) echo "NO_QML_INTENTS" ;;
+            *) echo "::error::grep failed (exit $rc), so the view was not checked"; exit 1 ;;
+          esac
 
   qml:
     name: qmllint + load (design system ${{ matrix.ds }})

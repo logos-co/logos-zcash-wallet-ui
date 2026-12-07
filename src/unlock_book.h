@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -38,8 +39,8 @@ public:
     // `cancelled`, since nothing here will answer it later.
     Answers closeAll(const std::string &why);
     // intents_module started over: the requests it delivered went with it, so all are dropped
-    // unanswered.
-    void forget();
+    // unanswered. Returns how many.
+    std::size_t forget();
 
     // The request on screen: its dispatch and wallet, "" when none waits.
     const std::string &shownDispatch() const { return m_shown.dispatch; }

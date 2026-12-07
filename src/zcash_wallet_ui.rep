@@ -110,8 +110,8 @@ class ZcashWalletUi
     SLOT(void pauseMigration())
     SLOT(void resumeMigration())
     SLOT(void cancelMigration())
-    // Drops the plan under review, locally.
-    SLOT(void dismissMigrationPlan())
+    // Drops the plan under review, locally. False: kept, as its approval signs.
+    SLOT(bool dismissMigrationPlan())
 
     // ---- receiving, history and network ----
     SLOT(void newAddress())
