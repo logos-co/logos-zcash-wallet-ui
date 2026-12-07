@@ -111,6 +111,26 @@
           touch $out
         '';
 
+      # The backend's slots and deliveries end to end, against a fake zcash_wallet_backend and
+      # intents_module (tests/backend).
+      backendTest = system:
+        let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
+        in pkgs.stdenv.mkDerivation {
+          name = "zcash-wallet-ui-backend-test";
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [ ./src ./tests/backend ];
+          };
+          nativeBuildInputs = [ pkgs.cmake pkgs.qt6.qtbase pkgs.qt6.qtremoteobjects ];
+          buildInputs = [ pkgs.qt6.qtbase pkgs.qt6.qtremoteobjects pkgs.nlohmann_json ];
+          dontWrapQtApps = true;
+          cmakeDir = "../tests/backend";
+          cmakeFlags = [ "-DLOGOS_SDK_INCLUDE=${logos-module-builder.inputs.logos-cpp-sdk}/cpp" ];
+          doCheck = true;
+          checkPhase = "QT_QPA_PLATFORM=offscreen ./backend_test";
+          installPhase = "touch $out";
+        };
+
       # What intents_module's replies to the backend's own asks mean (src/intent_replies.h).
       intentReplies = system:
         let pkgs = logos-module-builder.inputs.nixpkgs.legacyPackages.${system};
@@ -137,6 +157,7 @@
           intent-provider = intentProvider system;
           unlock-book = unlockBook system;
           intent-replies = intentReplies system;
+          backend = backendTest system;
         })
         module.checks;
     };

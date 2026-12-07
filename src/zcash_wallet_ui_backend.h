@@ -31,7 +31,9 @@ public:
 
     /// intents_module's delivery, through the generated glue, which takes it from
     /// intents_module only. zcash.accounts.manage is answered on arrival;
-    /// zcash.wallet.unlock once the open the person sends for it settles.
+    /// zcash.wallet.unlock once the open the person sends for it settles. One taken while the
+    /// app closes is answered cancelled, and the close waits for each one's answer; once the close
+    /// is done, one is refused.
     QString deliver(const QString &dispatch, const QString &intent, const QString &paramsJson,
                     const QString &requester);
 
@@ -81,7 +83,8 @@ public:
 
 protected:
     void onContextReady() override;
-    // The app is closing: the unlocks it holds are answered `cancelled`, and its asks withdrawn.
+    // The app is closing: the deliveries it holds are answered `cancelled`, and its asks
+    // withdrawn. Done once every delivery's answer and every withdrawal has settled.
     LogosShutdown aboutToUnload() override;
 
 private:
@@ -121,17 +124,19 @@ private:
     void takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester);
     void answerUnlocks(const UnlockBook::Answers &answers);
     qint64 unlockNow();
+    // Ends a delivery: its answer is settled once intents_module replied, or its last try failed.
     void respondIntent(const QString &dispatch, bool ok, const QString &error);
     // One try at handing intents_module an answer. A reply either way is final; a call that got
-    // no reply is tried again, a few times.
-    void sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt);
+    // no reply is tried again, a few times. `last`: no try after this one (the app closes).
+    void sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt, bool last);
     // intents_module started over: the requests it delivered and the asks it held are gone.
     void intentsRestarted();
-    // One try each, briefly, as the app closes, which waits until intents_module has replied or
-    // the call timed out. Nothing is sent once the close is done.
-    void answerOnUnload(const QString &dispatch, bool ok, const QString &error);
+    // The close waits for a withdrawal, briefly.
     void withdrawOnUnload(const QString &handle, const QString &receipt);
-    void unloadWaitDone();
+    // A delivery taken, or a call the close waits for: held until it settles. The close is done
+    // when nothing is held.
+    void hold() { ++m_held; }
+    void release();
     // A request intents_module took that nobody waits for any more.
     void withdraw(const QString &handle, const QString &receipt);
     void askIntent(const QString &intent, const QJsonObject &params);
@@ -172,11 +177,14 @@ private:
     // Deliveries taken and not handled yet: they are handled on the next turn of the event loop.
     QSet<QString> m_arriving;
     // Answers whose last try got no reply, until they are sent again.
-    struct DueAnswer { bool ok = false; QString error; };
+    struct DueAnswer { bool ok = false; QString error; int attempt = 1; };
     QHash<QString, DueAnswer> m_answersDue;
-    // The app is closing; it is done when m_unloadWaits, the calls it waits for, reaches 0.
+    // Every delivery taken, from deliver() until its answer settles or it is dropped unanswered,
+    // and the close's own calls. The app is closing; it is done once m_held is 0, and from then
+    // (m_unloadDone: unloadFinished() called, or Synchronous returned) deliver() refuses.
+    int m_held = 0;
     bool m_unloading = false;
-    int m_unloadWaits = 0;
+    bool m_unloadDone = false;
     // The requests this app asked, one per intent; `number` tells a replaced one's replies, and
     // `asking` holds those whose request() reply hasn't come.
     struct Ask { int number = 0; QString handle; QString receipt; Asking asking; };

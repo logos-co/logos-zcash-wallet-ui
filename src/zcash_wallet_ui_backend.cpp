@@ -222,9 +222,10 @@ void ZcashWalletUiBackend::onContextReady() {
     m_unlockExpiry.setSingleShot(true);
     m_unlockExpiry.setTimerType(Qt::PreciseTimer);
     QObject::connect(&m_unlockExpiry, &QTimer::timeout, [this] {
-        if (m_unlocks.expire(unlockNow()))
-            qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock dropped: intents_module gave up on it";
+        const bool dropped = m_unlocks.expire(unlockNow());
+        if (dropped) qInfo().noquote() << "zcash_wallet_ui: zcash.wallet.unlock dropped: intents_module gave up on it";
         answerUnlocks({});
+        if (dropped) release();
     });
     // A request this app asked settled: its result is read off the event's stack.
     modules().bind_intents(kIntentsModule).onSettled([this](const QString &handle) {
@@ -1001,15 +1002,19 @@ QString ZcashWalletUiBackend::deliver(const QString &dispatch, const QString &in
                                       const QString &paramsJson, const QString &requester) {
     const bool manage = intent == QLatin1String("zcash.accounts.manage");
     if (!manage && intent != QLatin1String("zcash.wallet.unlock")) return QStringLiteral("{\"ok\":false}");
+    // The close is done (unloadFinished(), or Synchronous): the host may tear the backend down
+    // before an answer goes out, so it is refused instead of taken.
+    if (m_unloadDone) {
+        qInfo().noquote() << "zcash_wallet_ui: refused" << intent << "for" << requester << "as the app has closed";
+        return QStringLiteral("{\"ok\":false}");
+    }
+    // Held from here until its answer settles: the close waits for it.
+    hold();
     if (m_unloading) {
-        // Closed already: refused, and its asker waits out intents_module's deadline.
-        if (m_unloadWaits == 0) return QStringLiteral("{\"ok\":false}");
-        // Closing: answered cancelled, and the close waits for that answer.
-        ++m_unloadWaits;
-        QTimer::singleShot(0, this, [this, dispatch] {
-            answerOnUnload(dispatch, false, QStringLiteral("cancelled"));
-            unloadWaitDone();
-        });
+        // Answered cancelled. Refused instead, intents_module wouldn't end the request, and its
+        // asker would wait for the broker's deadline.
+        qInfo().noquote() << "zcash_wallet_ui:" << intent << "for" << requester << "answered cancelled: the app is closing";
+        QTimer::singleShot(0, this, [this, dispatch] { respondIntent(dispatch, false, QStringLiteral("cancelled")); });
         return QStringLiteral("{\"ok\":true}");
     }
     // Taken at once and handled after this call returns, unless the app closes first.
@@ -1081,101 +1086,106 @@ qint64 ZcashWalletUiBackend::unlockNow() {
 }
 
 void ZcashWalletUiBackend::respondIntent(const QString &dispatch, bool ok, const QString &error) {
-    if (dispatch.isEmpty()) return;
-    sendIntentAnswer(dispatch, ok, ok ? QString() : error, 1);
+    sendIntentAnswer(dispatch, ok, ok ? QString() : error, 1, false);
 }
 
-void ZcashWalletUiBackend::sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt) {
-    if (!isContextReady()) {
+// Each try is short once the app closes, and the one after a failure then goes at once, as the
+// last: the close waits for it, and the host only a little while for the close.
+void ZcashWalletUiBackend::sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt, bool last) {
+    if (dispatch.isEmpty() || !isContextReady()) {
         qWarning().noquote() << "zcash_wallet_ui: no intents_module to answer" << dispatch;
+        release();
         return;
     }
     modules().bind_intents(kIntentsModule).respondAsyncResult(dispatch, ok, QStringLiteral("{}"), error,
-        [this, dispatch, ok, error, attempt](logos::AsyncResult<QString> res) {
-            // A reply either way is final. Refused means intents_module no longer waits for this
-            // answer (answered already, withdrawn by its asker, or past its deadline).
-            if (res.ok() && !res.value.isEmpty()) {
-                if (!parse(res.value).value("ok").toBool())
-                    qInfo().noquote() << "zcash_wallet_ui: intents_module did not take the answer to" << dispatch;
-                return;
-            }
-            // No reply: the answer may not have arrived. Sending it again is safe, because a
-            // second copy of one that did arrive is refused.
-            if (attempt >= kAnswerAttempts) {
-                qWarning().noquote() << "zcash_wallet_ui: could not answer" << dispatch << "after" << attempt << "tries";
-                return;
-            }
-            if (m_unloading) {
-                answerOnUnload(dispatch, ok, error);
-                return;
-            }
-            // Held until then, so a close in the meantime sends it.
-            m_answersDue.insert(dispatch, {ok, error});
-            QTimer::singleShot(kAnswerRetryMs * attempt, this, [this, dispatch, attempt] {
-                if (!m_answersDue.contains(dispatch)) return;
-                const DueAnswer due = m_answersDue.take(dispatch);
-                sendIntentAnswer(dispatch, due.ok, due.error, attempt + 1);
+        [this, dispatch, ok, error, attempt, last](logos::AsyncResult<QString> res) {
+            QTimer::singleShot(0, this, [this, dispatch, ok, error, attempt, last, res] {
+                // A reply either way is final. Refused means intents_module no longer waits for this
+                // answer (answered already, withdrawn by its asker, or past its deadline).
+                if (res.ok() && !res.value.isEmpty()) {
+                    if (!parse(res.value).value("ok").toBool())
+                        qInfo().noquote() << "zcash_wallet_ui: intents_module did not take the answer to" << dispatch;
+                    release();
+                    return;
+                }
+                // No reply: the answer may not have arrived. Sending it again is safe, because a
+                // second copy of one that did arrive is refused.
+                if (last || attempt >= kAnswerAttempts) {
+                    qWarning().noquote() << "zcash_wallet_ui: could not answer" << dispatch << "after" << attempt << "tries";
+                    release();
+                    return;
+                }
+                if (m_unloading) {
+                    sendIntentAnswer(dispatch, ok, error, attempt + 1, true);
+                    return;
+                }
+                // Kept until then, so a close in the meantime sends it at once.
+                m_answersDue.insert(dispatch, {ok, error, attempt});
+                QTimer::singleShot(kAnswerRetryMs * attempt, this, [this, dispatch] {
+                    if (!m_answersDue.contains(dispatch)) return;
+                    const DueAnswer due = m_answersDue.take(dispatch);
+                    sendIntentAnswer(dispatch, due.ok, due.error, due.attempt + 1, false);
+                });
             });
         },
-        Timeout(kIntentsCallMs));
+        Timeout(m_unloading ? kUnloadCallMs : kIntentsCallMs));
 }
 
 void ZcashWalletUiBackend::intentsRestarted() {
     if (m_unloading) return;
     qInfo() << "zcash_wallet_ui: intents_module started over; its requests are gone";
     // Delivered: no asker is left to answer, so the unlock on screen comes down unanswered.
-    m_unlocks.forget();
+    const std::size_t dropped = m_unlocks.forget();
     answerUnlocks({});
+    for (std::size_t i = 0; i < dropped; ++i) release();
     // Asked: none of it settles now.
     for (const QString &intent : m_asks.keys())
         if (!m_asks.value(intent).handle.isEmpty())
             finishAsk(intent, QStringLiteral("failed"));
 }
 
+// Every delivery taken is answered, or waits for an answer already sent; each answer's last try
+// is short. Done once all of them, and the withdrawals, have settled: answers in flight, retries
+// and deliveries taken during the close included.
 LogosShutdown ZcashWalletUiBackend::aboutToUnload() {
-    // Done once intents_module has replied to each call below, or each has timed out. The 1 is
-    // held until this returns, so no reply can finish the close before then.
     m_unloading = true;
-    m_unloadWaits = 1;
+    // Held until this returns, so no reply can finish the close before then.
+    hold();
     m_unlockExpiry.stop();
     // Taken, not handled yet: nothing here will handle them now.
     for (const QString &dispatch : std::exchange(m_arriving, QSet<QString>()))
-        answerOnUnload(dispatch, false, QStringLiteral("cancelled"));
+        respondIntent(dispatch, false, QStringLiteral("cancelled"));
     // Waiting to be sent again: a last try now.
-    for (auto it = m_answersDue.cbegin(); it != m_answersDue.cend(); ++it)
-        answerOnUnload(it.key(), it->ok, it->error);
-    m_answersDue.clear();
+    const QHash<QString, DueAnswer> due = std::exchange(m_answersDue, {});
+    for (auto it = due.cbegin(); it != due.cend(); ++it)
+        sendIntentAnswer(it.key(), it->ok, it->error, it->attempt + 1, true);
     for (const UnlockBook::Answer &a : m_unlocks.closeAll("the app closed"))
-        answerOnUnload(QString::fromStdString(a.dispatch), false, QStringLiteral("cancelled"));
+        respondIntent(QString::fromStdString(a.dispatch), false, QStringLiteral("cancelled"));
     for (auto it = m_asks.begin(); it != m_asks.end(); ++it) {
         // A reply still to come, replaced or not, is waited for and withdraws what intents_module
         // took (asked()); an open request is withdrawn now.
-        m_unloadWaits += it->asking.close();
+        m_held += it->asking.close();
         withdrawOnUnload(it->handle, it->receipt);
         ++it->number;
         it->handle.clear();
         it->receipt.clear();
     }
-    return --m_unloadWaits == 0 ? LogosShutdown::Synchronous : LogosShutdown::Asynchronous;
+    release();
+    return m_unloadDone ? LogosShutdown::Synchronous : LogosShutdown::Asynchronous;
 }
 
-void ZcashWalletUiBackend::unloadWaitDone() {
-    if (--m_unloadWaits == 0)
-        unloadFinished();
-}
-
-void ZcashWalletUiBackend::answerOnUnload(const QString &dispatch, bool ok, const QString &error) {
-    if (dispatch.isEmpty() || m_unloadWaits == 0 || !isContextReady()) return;
-    ++m_unloadWaits;
-    modules().bind_intents(kIntentsModule).respondAsyncResult(dispatch, ok, QStringLiteral("{}"),
-        ok ? QString() : error, [this](logos::AsyncResult<QString>) { unloadWaitDone(); }, Timeout(kUnloadCallMs));
+void ZcashWalletUiBackend::release() {
+    if (m_held > 0) --m_held;
+    if (!m_unloading || m_held > 0 || m_unloadDone) return;
+    m_unloadDone = true;
+    unloadFinished();
 }
 
 void ZcashWalletUiBackend::withdrawOnUnload(const QString &handle, const QString &receipt) {
-    if (handle.isEmpty() || m_unloadWaits == 0 || !isContextReady()) return;
-    ++m_unloadWaits;
+    if (handle.isEmpty() || !isContextReady()) return;
+    hold();
     modules().bind_intents(kIntentsModule).cancelAsyncResult(handle, receipt,
-        [this](logos::AsyncResult<QString>) { unloadWaitDone(); }, Timeout(kUnloadCallMs));
+        [this](logos::AsyncResult<QString>) { QTimer::singleShot(0, this, [this] { release(); }); }, Timeout(kUnloadCallMs));
 }
 
 void ZcashWalletUiBackend::withdraw(const QString &handle, const QString &receipt) {
@@ -1236,7 +1246,7 @@ void ZcashWalletUiBackend::asked(const QString &intent, int number, bool answere
         fetchAskResult(handle);  // it may have settled before this reply
         break;
     }
-    if (awaited) unloadWaitDone();
+    if (awaited) release();
 }
 
 // Unsettled, it waits for the settled event; settled twice (event and reply), it ends once.

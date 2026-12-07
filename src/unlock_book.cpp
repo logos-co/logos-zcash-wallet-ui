@@ -65,10 +65,12 @@ UnlockBook::Answers UnlockBook::closeAll(const std::string &why) {
     return out;
 }
 
-void UnlockBook::forget() {
+std::size_t UnlockBook::forget() {
+    const std::size_t dropped = (m_shown.dispatch.empty() ? 0 : 1) + m_onJob.size();
     m_shown = {};
     m_onJob.clear();
     m_job.clear();
+    return dropped;
 }
 
 // One open runs at a time: requests on another job than `job` lost it, and fail.
