@@ -1,0 +1,32 @@
+{
+  "name": "zcash_intent_probe",
+  "display_name": "Zcash wallet intent probe",
+  "version": "1.0.0",
+  "type": "ui_qml",
+  "interface": "universal",
+  "category": "testing",
+  "description": "Test fixture: an app whose backend asks intents_module for the Zcash wallet's intents and shows what came back, and answers the two the wallet asks for (not a real app)",
+  "main": "zcash_intent_probe_plugin",
+  "backend": "module",
+  "view": "qml/Main.qml",
+  "icon": "src/icons/icon.png",
+  "dependencies": [],
+  "interface_dependencies": [
+    { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
+  ],
+  "uses": [
+    { "intent": "zcash.accounts.manage" },
+    { "intent": "zcash.wallet.unlock" }
+  ],
+  "provides": [
+    { "intent": "tor.manage", "handoff": true },
+    { "intent": "zcash.node.configure", "handoff": true,
+      "params": [ { "name": "network", "type": "string", "required": false, "description": "mainnet or testnet; the node to show" } ] }
+  ],
+  "codegen": { "rep": "src/zcash_intent_probe.rep" },
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [], "extra_include_dirs": [], "extra_link_libraries": [] }
+  }
+}

@@ -6,7 +6,8 @@ name: CI
 # at runtime and says so only through qWarning.
 #
 # The design system is not a flake input (the host links it), but its source decides whether
-# `import Logos.Controls` resolves, so it is checked out at the revision the builder pins.
+# `import Logos.Controls` resolves, so it is checked out twice: at the revision Basecamp master
+# ships, and at Basecamp 0.4.0's (b632215), the oldest Basecamp the view supports.
 
 on:
   pull_request:
@@ -74,25 +75,59 @@ jobs:
           fi
           echo "NO_SECRET_PROP"
 
+  qml-intents:
+    name: no intents in the view's QML
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The view neither asks nor answers an intent; the backend does, through intents_module
+        shell: bash
+        run: |
+          set -euo pipefail
+          pat='onIntentRequested|logos\.(request|respond)[[:space:]]*\('
+          test -d qml
+
+          # Positive control first: a grep over a moved directory passes by finding nothing.
+          printf 'logos.request("tor.manage", ({}), cb)\nlogos.respond(id, true, ({}), "")\nfunction onIntentRequested(a, b, c, d) {}\n' > /tmp/bad.qml
+          [ "$(grep -cE "$pat" /tmp/bad.qml)" = 3 ] \
+            || { echo "::error::the tripwire no longer detects a QML intent"; exit 1; }
+
+          if grep -rnE --include='*.qml' --include='*.js' "$pat" qml; then
+            echo "::error::the view asks or answers an intent above: do it in the backend, through intents_module."
+            exit 1
+          fi
+          echo "NO_QML_INTENTS"
+
   qml:
-    name: qmllint + load
+    name: qmllint + load (design system ${{ matrix.ds }})
     environment: ${{ github.ref == 'refs/heads/master' && 'public-cache' || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Basecamp master's, and Basecamp 0.4.0's, the oldest Basecamp the view supports.
+        ds: [basecamp-master, b632215a4d0574bbe98ce901d423709daf1de404]
     steps:
       - uses: actions/checkout@v4
         with:
           path: logos-zcash-wallet-ui
 
-      - name: Find the design system Basecamp ships, and the logos-nix the builder pins
+      - name: Find the design-system revision, and the logos-nix the builder pins
         id: ds
         working-directory: logos-zcash-wallet-ui
         shell: bash
         run: |
           set -euo pipefail
           # The builder pins no design system; Basecamp's draws the view, so the gates use that one.
-          rev=$(curl -fsSL https://raw.githubusercontent.com/logos-co/logos-basecamp/master/flake.lock \
-                | jq -r '.nodes as $n | $n[$n[.root].inputs["logos-design-system"]].locked.rev')
-          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no design-system pin in Basecamp's flake.lock ($rev)"; exit 1; }
+          rev=${{ matrix.ds }}
+          if [ "$rev" = basecamp-master ]; then
+            rev=$(curl -fsSL https://raw.githubusercontent.com/logos-co/logos-basecamp/master/flake.lock \
+                  | jq -r '.nodes as $n | $n[$n[.root].inputs["logos-design-system"]].locked.rev')
+          fi
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no design-system revision ($rev)"; exit 1; }
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
           # Qt comes from the logos-nix the builder pins, as in the build; never the runner's nixpkgs.
           nix=$(jq -r '.nodes as $n | ($n[.root].inputs["logos-module-builder"]) as $b
@@ -152,11 +187,13 @@ jobs:
             if grep -qE "does not support customization|Cannot assign|Unable to assign|was not found|TypeError" /tmp/qml.log; then
               echo "::error::QML component errors above"; exit 1
             fi
-            if grep "ReferenceError" /tmp/qml.log | grep -v "logos is not defined"; then
+            # ItemSizing is a C++ type of the design system (its tab bar measures tabs with it): Basecamp
+            # registers it, a checkout of the design system'"'"'s source cannot.
+            if grep "ReferenceError" /tmp/qml.log | grep -v "logos is not defined" | grep -v "ReferenceError: ItemSizing is not defined"; then
               echo "::error::unexpected ReferenceError above"; exit 1
             fi'
 
-      - name: Gate C — drive the first-run choice, the chain source and the Settings lock against a fake backend
+      - name: Gate C — drive the first-run choice, the chain source, the Settings lock, intents and a phone's width against a fake backend
         working-directory: logos-zcash-wallet-ui
         run: |
           # shellcheck disable=SC2016  # the $(...) below is for the inner bash -c
@@ -168,7 +205,9 @@ jobs:
             status=$?
             cat /tmp/states.log
             grep -q "STATES-OK" /tmp/states.log || { echo "::error::state test failed (exit $status)"; exit 1; }
-            if grep -qE "Cannot assign|Unable to assign|TypeError|ReferenceError" /tmp/states.log; then
+            # ItemSizing: as in Gate B.
+            if grep -E "Cannot assign|Unable to assign|TypeError|ReferenceError" /tmp/states.log \
+                 | grep -v "ReferenceError: ItemSizing is not defined"; then
               echo "::error::QML errors while driving the states"; exit 1
             fi'
 

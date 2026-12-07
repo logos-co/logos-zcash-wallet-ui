@@ -3,25 +3,40 @@
 #include <functional>
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
 
 #include "rep_zcash_wallet_ui_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
+#include "intent_replies.h"
+#include "unlock_book.h"
 
 // The Zcash wallet's C++ half: every zcash_wallet_backend call is made here; the QML renders.
+// It runs as the core module zcash_wallet_ui_backend.
 // m_readPoll backs up the backend's events; m_jobPoll follows a wallet job, m_sendPoll a send,
 // m_migrationJobPoll a migration step.
 class ZcashWalletUiBackend : public ZcashWalletUiSimpleSource,
-                             public LogosUiPluginContext
+                             public LogosModuleContext
 {
 public:
     void refresh() override;
     void clearAndRefresh() override;
+    void dismissUnlock(QString request) override;
+
+    /// intents_module's delivery, through the generated glue, which takes it from
+    /// intents_module only. zcash.accounts.manage is answered on arrival;
+    /// zcash.wallet.unlock once the open the person sends for it settles.
+    QString deliver(const QString &dispatch, const QString &intent, const QString &paramsJson,
+                    const QString &requester);
+
+    void askTorManage() override;
+    void askNodeConfigure(QString network) override;
 
     void setActiveNetwork(QString network) override;
     void openWallet(QString name, QString password) override;
@@ -66,6 +81,8 @@ public:
 
 protected:
     void onContextReady() override;
+    // The app is closing: the unlocks it holds are answered `cancelled`, and its asks withdrawn.
+    LogosShutdown aboutToUnload() override;
 
 private:
     void say(const QString &line);
@@ -101,6 +118,27 @@ private:
     void pollMigrationJob();
     void dropPlan();
     QString qrModulesJson(const QString &text) const;
+    void takeUnlock(const QString &dispatch, const QString &wallet, const QString &requester);
+    void answerUnlocks(const UnlockBook::Answers &answers);
+    qint64 unlockNow();
+    void respondIntent(const QString &dispatch, bool ok, const QString &error);
+    // One try at handing intents_module an answer. A reply either way is final; a call that got
+    // no reply is tried again, a few times.
+    void sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt);
+    // intents_module started over: the requests it delivered and the asks it held are gone.
+    void intentsRestarted();
+    // One try each, briefly, as the app closes, which waits until intents_module has replied or
+    // the call timed out. Nothing is sent once the close is done.
+    void answerOnUnload(const QString &dispatch, bool ok, const QString &error);
+    void withdrawOnUnload(const QString &handle, const QString &receipt);
+    void unloadWaitDone();
+    // A request intents_module took that nobody waits for any more.
+    void withdraw(const QString &handle, const QString &receipt);
+    void askIntent(const QString &intent, const QJsonObject &params);
+    void asked(const QString &intent, int number, bool answered, const QJsonObject &reply);
+    // A read with no reply is tried again, a few times, before the ask ends as failed.
+    void fetchAskResult(const QString &handle, int attempt = 1);
+    void finishAsk(const QString &intent, const QString &outcome);
 
     QTimer m_readPoll;
     QTimer m_jobPoll;
@@ -126,4 +164,21 @@ private:
     QElapsedTimer m_localNodeReadAge;
     // The backend answered tor_use with unknown_method: it predates the setting.
     bool m_torUseUnknown = false;
+    // The zcash.wallet.unlock deliveries: the one on screen (unlockWallet, unlockRequest), and
+    // those waiting on an open. m_unlockExpiry drops the one on screen at intents_module's deadline.
+    UnlockBook m_unlocks;
+    QTimer m_unlockExpiry;
+    QElapsedTimer m_unlockClock;
+    // Deliveries taken and not handled yet: they are handled on the next turn of the event loop.
+    QSet<QString> m_arriving;
+    // Answers whose last try got no reply, until they are sent again.
+    struct DueAnswer { bool ok = false; QString error; };
+    QHash<QString, DueAnswer> m_answersDue;
+    // The app is closing; it is done when m_unloadWaits, the calls it waits for, reaches 0.
+    bool m_unloading = false;
+    int m_unloadWaits = 0;
+    // The requests this app asked, one per intent; `number` tells a replaced one's replies, and
+    // `asking` holds those whose request() reply hasn't come.
+    struct Ask { int number = 0; QString handle; QString receipt; Asking asking; };
+    QHash<QString, Ask> m_asks;
 };
