@@ -144,6 +144,8 @@ private:
     void sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt, bool last);
     // intents_module started over: the requests it delivered and the asks it held are gone.
     void intentsRestarted();
+    // The app is closing: `what` doesn't start, and the log says so.
+    bool closing(const char *what) const;
     // The close waits for a withdrawal, briefly.
     void withdrawOnUnload(const QString &handle, const QString &receipt);
     // A delivery taken, or a call the close waits for: held until it settles. The close is done

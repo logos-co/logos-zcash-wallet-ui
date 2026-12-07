@@ -323,6 +323,77 @@ private slots:
         QTest::qWait(1000);
         QCOMPARE(b->sendStatusJson(), QStringLiteral("{}"));
     }
+
+    // ---- nothing new starts once the app is closing ----
+
+    // A job read out when the close began: its reply starts no refresh, and no poll goes on.
+    void aJobReadOutAtTheCloseStartsNothingAfter() {
+        start();
+        wallet().answer("open_wallet", "{\"ok\":true,\"jobId\":\"j1\"}");
+        qsizetype mark = -1;
+        wallet().slow("job_status", 300, [] { return QStringLiteral("{\"ok\":true,\"state\":\"done\",\"result\":{\"name\":\"w\"}}"); },
+                      [this, &mark] {
+                          if (mark >= 0) return;
+                          unload();
+                          mark = wallet().calls.size();
+                      });
+        b->openWallet("w", "pw");
+        QTRY_VERIFY_WITH_TIMEOUT(mark >= 0, 5000);
+        QTest::qWait(4000);
+        QCOMPARE(wallet().calls.size(), mark);
+        QVERIFY(logged("following the wallet job not started: the app is closing"));
+    }
+
+    // The read poll stops with the close, though the close still waits for an answer.
+    void theReadPollStopsAtTheClose() {
+        start();
+        intents().replies = {FakeIntents::Hold};
+        b->deliver("d20", "zcash.accounts.manage", "{}", "probe_backend");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("d20"), 1, 5000);
+        QCOMPARE(int(unload()), int(LogosShutdown::Asynchronous));
+        const qsizetype mark = wallet().calls.size();
+        QTest::qWait(3500);
+        QCOMPARE(wallet().calls.size(), mark);
+        intents().release();
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 1, 5000);
+    }
+
+    // A slot or an event during the close starts no call to zcash_wallet_backend.
+    void slotsAndEventsDuringTheCloseStartNothing() {
+        start();
+        unload();
+        const qsizetype mark = wallet().calls.size();
+        b->openWallet("w", "pw");
+        b->prepareSend("u1abc", "0.1", "", false);
+        b->setActiveNetwork("testnet");
+        QCOMPARE(b->setTorUse("all"), QStringLiteral("The app is closing."));
+        b->planMigration();
+        b->refresh();
+        wallet().walletStateChanged("{}");
+        wallet().sendStatusChanged("s9", "previewed");
+        wallet().jobFinished("j9", "done");
+        QTest::qWait(300);
+        QCOMPARE(wallet().calls.size(), mark);
+        QVERIFY(logged("open not started: the app is closing"));
+    }
+
+    // An unlock whose status read was out when the close began: answered cancelled, once, and the
+    // close waits for it. It went on screen after the close, unanswered, and the close never ended.
+    void anUnlockTakenAsTheCloseBeginsIsAnswered() {
+        start();
+        bool closed = false;
+        wallet().slow("wallet_status", 200, [] { return QStringLiteral("{\"ok\":true,\"open\":false}"); },
+                      [this, &closed] {
+                          if (closed) return;
+                          closed = true;
+                          unload();
+                      });
+        QCOMPARE(b->deliver("d21", "zcash.wallet.unlock", kUnlockW, "probe_backend"), kTaken);
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 1, 5000);
+        QCOMPARE(answers("d21"), 1);
+        QCOMPARE(answer("d21").error, QStringLiteral("cancelled"));
+        QCOMPARE(b->unlockRequest(), QString());
+    }
 };
 
 QTEST_GUILESS_MAIN(BackendTest)
