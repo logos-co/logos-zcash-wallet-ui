@@ -751,6 +751,24 @@ Item {
         function (v) {},
         function (v) { ["reviewSheet", "migrationReviewSheet"].forEach(function (n) { scene.dialogCheck(n, true) })
                        fake.sendRequestId = ""; fake.sendStatusJson = "{}"; fake.migrationPlanJson = "" },
+        // ---- the migration review while its approval signs ----
+        function (v) {
+            fake.migrationPlanJson = JSON.stringify({ migratingZec: "5", feeTotalZec: "0.0012", amountsMadePublicZec: ["1"],
+                transfers: 1, preparationTransactions: 0, firstBroadcast: 1764800000, lastBroadcast: 1764800000, expiresAt: 1764900000,
+                schedule: [{ broadcastHeight: 3050100, expiryHeight: 3050200 }], digest: "d2" })
+            fake.migrationJobKind = "approve"
+        },
+        function (v) {
+            expect("the migration review stays while its approval signs: Cancel is off",
+                   [shown("migrationReviewSheet"), prop("dismissMigrationPlanButton", "enabled"), prop("approveMigrationButton", "text")],
+                   [true, false, "Signing…"])
+            fake.migrationJobKind = ""
+        },
+        function (v) {
+            expect("...and on once the approval settles", prop("dismissMigrationPlanButton", "enabled"), true)
+            find("migrationReviewSheet").close()
+            fake.migrationPlanJson = ""
+        },
         // ---- a desktop's width again: dialogs in place, not sheets ----
         function (v) { scene.width = 1280 },
         function (v) {},

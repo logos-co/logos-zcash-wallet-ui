@@ -394,6 +394,34 @@ private slots:
         QCOMPARE(answer("d21").error, QStringLiteral("cancelled"));
         QCOMPARE(b->unlockRequest(), QString());
     }
+
+    // ---- the migration ----
+
+    // The review's Cancel while its approval signs: the run goes out on schedule, so the plan stays
+    // until the approval settles. It was dropped, and the review closed over a run being signed.
+    void aPlanStaysWhileItsApprovalSigns() {
+        wallet().answer("wallet_status", kOpen);
+        start();
+        wallet().answer("prepare_migration", "{\"ok\":true,\"jobId\":\"m1\"}");
+        wallet().answer("job_status", "{\"ok\":true,\"state\":\"done\",\"result\":{\"planId\":\"p1\",\"preview\":{\"digest\":\"d1\"}}}");
+        b->planMigration();
+        QTRY_VERIFY_WITH_TIMEOUT(!b->migrationPlanJson().isEmpty(), 5000);
+        wallet().answer("approve_migration", "{\"ok\":true,\"jobId\":\"m2\"}");
+        wallet().answer("job_status", "{\"ok\":true,\"state\":\"running\"}");
+        b->approveMigration("pw");
+        QCOMPARE(b->migrationJobKind(), QStringLiteral("approve"));
+        b->dismissMigrationPlan();
+        QVERIFY(!b->migrationPlanJson().isEmpty());
+        wallet().answer("job_status", "{\"ok\":true,\"state\":\"done\"}");
+        QTRY_COMPARE_WITH_TIMEOUT(b->migrationJobKind(), QString(), 5000);
+        QCOMPARE(b->migrationPlanJson(), QString());  // approved: the plan is used up
+        // With no approval running, Cancel puts the plan away.
+        wallet().answer("job_status", "{\"ok\":true,\"state\":\"done\",\"result\":{\"planId\":\"p2\",\"preview\":{\"digest\":\"d2\"}}}");
+        b->planMigration();
+        QTRY_VERIFY_WITH_TIMEOUT(!b->migrationPlanJson().isEmpty(), 5000);
+        b->dismissMigrationPlan();
+        QCOMPARE(b->migrationPlanJson(), QString());
+    }
 };
 
 QTEST_GUILESS_MAIN(BackendTest)

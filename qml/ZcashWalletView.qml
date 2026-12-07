@@ -3116,8 +3116,10 @@ Item {
                 message: root.migrationError
             }
         }
+        // Off while the approval signs: the run goes out on schedule whatever the sheet shows.
         leftActions: [
             LogosButton { objectName: "dismissMigrationPlanButton"; text: "Cancel"
+                          enabled: root.migrationJob !== "approve"
                           onClicked: { backend.dismissMigrationPlan(); migrationReview.close() } }
         ]
         rightActions: [

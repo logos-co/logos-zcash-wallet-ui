@@ -895,6 +895,12 @@ void ZcashWalletUiBackend::cancelMigration() {
 }
 
 void ZcashWalletUiBackend::dismissMigrationPlan() {
+    // Approving signs the run's transactions, which go out on schedule: the plan stays until the
+    // approval settles. The view's Cancel is off meanwhile, but its copy of the job lags.
+    if (!m_migrationJobId.isEmpty() && migrationJobKind() == QLatin1String("approve")) {
+        qInfo() << "zcash_wallet_ui: the migration plan stays while its approval signs";
+        return;
+    }
     dropPlan();
     setMigrationError({});
 }
