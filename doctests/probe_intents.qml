@@ -1,21 +1,25 @@
-// Asking other apps for things, LOADED and DRIVEN, with no app, no backend and no shell.
+// Asking other apps for things, and answering them, LOADED and DRIVEN, with no app, no backend
+// and no shell.
 //
-// Four of this view's buttons name a CAPABILITY rather than an app, and the shell resolves
-// it. None of that can be read off the source: what matters is which intent goes out, what
-// travels with it, and — the part with teeth — that the six answers each land somewhere
-// sensible, including the one that means "nobody can do this", which has to leave the user
-// with the instruction they had before intents existed.
+// Four of this view's buttons name a CAPABILITY rather than an app; the backend asks for it
+// through intents_module and reports each step, and answers another app's send the same way.
+// What matters here is the view's half: which ask it hands the backend, that it never asks or
+// answers on Basecamp's QML path, and that each answer lands somewhere sensible, including the
+// one that means "nobody can do this", which has to leave the user with the instruction they
+// had before intents existed. What the backend makes of intents_module's replies is
+// doctests/test_asks.cpp's and test_intent_send.cpp's.
 //
 // The fake backend is a QtObject, not a plain JS object: a write to a JS object's field
 // notifies nothing, and half of this file MOVES a published property and watches the view
-// react. `logos` is fabricated too — its `request` records the call and PARKS the callback,
-// so each answer is delivered on demand rather than by a real broker.
+// react.
 import QtQuick
 
-Item {
+// A window, so the review dialog really opens and closes.
+Window {
     id: probe
     width: 900
     height: 700
+    visible: true
 
     readonly property string me: "0x8626f6940E2eb28930eFb4CeF49B2d1F2C9C1199"
     readonly property string handle: "apr_7f3c9a"
@@ -97,49 +101,24 @@ Item {
     // Every request is recorded and its callback parked. Nothing answers on its own: the
     // real broker always answers asynchronously and exactly once, and a probe that replied
     // inside `request` would prove the view works only in the one case that never happens.
-    property var requests: []
-    property var reply: null
-
-    function lastRequest() {
-        return probe.requests.length ? probe.requests[probe.requests.length - 1]
-                                     : ({ intent: "<none>", params: {} })
-    }
-    function answer(res) {
-        var cb = probe.reply
-        probe.reply = null
-        if (cb)
-            cb(res)
-    }
-
-    // A QtObject, not a JS object: `intentRequested` has to be a REAL signal for the view's
-    // `Connections { target: logos }` to bind to, or the provider half measures nothing.
+    // The view never asks or answers on Basecamp's QML intent path: every try is counted here.
+    property int qmlPath: 0
     property var logos: shell
-    property var responses: []
     QtObject {
         id: shell
-        signal intentRequested(string requestId, string intent, var params, string requesterName)
         function module(n) { return fake }
         function isViewModuleReady(n) { return true }
-        function request(intent, params, cb) {
-            var r = probe.requests
-            r.push({ intent: intent, params: params })
-            probe.requests = r
-            probe.reply = cb
-        }
-        function respond(requestId, ok, data, error) {
-            var r = probe.responses
-            r.push({ requestId: requestId, ok: ok, data: data, error: error })
-            probe.responses = r
-        }
+        function request() { probe.qmlPath++ }
+        function respond() { probe.qmlPath++ }
     }
-    function lastResponse() {
-        return probe.responses.length ? probe.responses[probe.responses.length - 1]
-                                      : ({ requestId: "<none>", ok: "<none>", error: "<none>", data: {} })
-    }
-    // What the fake backend was asked to review, accept or decline.
-    property var reviewed: []
-    property int accepted: 0
-    property int declined: 0
+    // What the view handed its backend to ask, newest last.
+    property var asks: []
+    function lastAsk() { return probe.asks.length ? probe.asks[probe.asks.length - 1] : "<none>" }
+    function asked(a) { var r = probe.asks; r.push(a); probe.asks = r }
+    function state(o) { return JSON.stringify(o) }
+    // What the view said yes and no to, by request id.
+    property var accepted: []
+    property var declined: []
 
     QtObject {
         id: fake
@@ -147,9 +126,17 @@ Item {
         property string lastError: ""
         property string intentSendJson: ""
         property bool intentSendPricing: false
-        function reviewIntentSend(json) { var r = probe.reviewed; r.push(JSON.parse(json)); probe.reviewed = r }
-        function acceptIntentSend() { probe.accepted++ }
-        function declineIntentSend() { probe.declined++; fake.intentSendJson = "" }
+        property bool intentSendSubmitting: false
+        function acceptIntentSend(id) { probe.accepted = probe.accepted.concat([id]) }
+        function declineIntentSend(id) { probe.declined = probe.declined.concat([id]) }
+        property string handoffJson: "{}"
+        property string unlockJson: "{}"
+        property string approvalAskJson: "{}"
+        function askManageAccounts() { probe.asked("askManageAccounts") }
+        function askConfigureRpc() { probe.asked("askConfigureRpc") }
+        function askOperateVerifiedRouting() { probe.asked("askOperateVerifiedRouting") }
+        function askConfigureTokenLists() { probe.asked("askConfigureTokenLists") }
+        function askUnlockWallets(params) { probe.asked("askUnlockWallets " + params) }
         property bool scopedDataFresh: true
         property bool dataLoading: false
         property bool balancesLoading: false
@@ -205,132 +192,74 @@ Item {
 
     // ── the send round trip ───────────────────────────────────────────────────
 
+    // The backend asks a signer as the handle arrives, withdraws the send when the path is
+    // closed, and ignores answers about an earlier send: doctests/test_asks.cpp runs that. What
+    // is asserted here is the view's half: it asks nothing itself, and says each answer.
+    function approval(n, st, error, handle) {
+        var a = { n: n, handle: handle === undefined ? probe.handle : handle, state: st }
+        if (error) a.error = error
+        fake.approvalAskJson = probe.state(a)
+    }
+
     function assertTheHandleIsWhatTravels() {
         console.log("")
-        console.log("a send waiting on a human. The handle arriving is what asks — nothing")
-        console.log("here is clicked, because in the real thing nobody clicks anything: the")
-        console.log("backend publishes the handle and the request follows from it")
+        console.log("a send waiting on a human. The handle arriving is what asks, in the backend:")
+        console.log("the view asks nothing, on any path")
         fake.pendingRequestId = "snd_" + probe.handle
         fake.pendingApprovalHandle = probe.handle
-
-        check("one request went out", probe.requests.length, 1)
-        check("...naming the capability, never the app", probe.lastRequest().intent,
-              "evm.signing.approve")
-        check("...carrying the KEYSTORE's handle", probe.lastRequest().params.handle,
-              probe.handle)
-        console.log("")
-        console.log("and NOT the wallet's own request id. The signer is keyed on the")
-        console.log("keystore's name for the record; handing it ours would make this")
-        console.log("backend's id format the signer's business")
-        check("the wallet id did not travel",
-              probe.lastRequest().params.handle === fake.pendingRequestId, false)
-        check("...nothing else went with it",
-              JSON.stringify(Object.keys(probe.lastRequest().params)), "[\"handle\"]")
+        check("nothing went out on the QML path", probe.qmlPath, 0)
+        check("...nor was the backend asked for it", probe.asks.length, 0)
+        check("the waiting dialog says it waits", inDialog("pendingDialog", "pendingLabel").text,
+              "Waiting for you to approve this transaction in the Signer app.")
     }
 
     function assertSilenceIsTheNormalOutcome() {
         console.log("")
         console.log("the two answers that say nothing. A send is settled by send_status, not")
-        console.log("by this callback — so success writes no note, and a refusal by the human")
+        console.log("by this answer — so success writes no note, and a refusal by the human")
         console.log("is the system working, not a fault to report back at them")
-        probe.answer({ ok: true, data: {}, error: "" })
+        probe.approval(1, "asking"); probe.approval(1, "ok")
         check("ok leaves the screen alone", inDialog("pendingDialog", "pendingLabel").text,
-              "Waiting for this transaction to be approved.")
-
-        fake.pendingApprovalHandle = ""
-        fake.pendingApprovalHandle = probe.handle
-        probe.answer({ ok: false, data: undefined, error: "cancelled" })
+              "Waiting for you to approve this transaction in the Signer app.")
+        probe.approval(2, "asking"); probe.approval(2, "error", "cancelled")
         check("...and so does the human saying no", inDialog("pendingDialog", "pendingLabel").text,
-              "Waiting for this transaction to be approved.")
+              "Waiting for you to approve this transaction in the Signer app.")
     }
 
     function assertUnavailableRestoresTheOldInstruction() {
         console.log("")
-        console.log("nobody can service it — the signer is not installed, or this host has no")
-        console.log("intent router at all (ui-host, logoscore, standalone-app). The words the")
+        console.log("the Signer can still be opened by hand: not reached (unavailable), shown and")
+        console.log("not answered (timeout), or intents_module lost it (failed). The words the")
         console.log("wallet showed before intents existed have to come back")
-        fake.pendingApprovalHandle = ""
-        fake.pendingApprovalHandle = probe.handle
-        probe.answer({ ok: false, data: undefined, error: "unavailable" })
-        check("the old instruction is what is left", inDialog("pendingDialog", "pendingLabel").text,
-              probe.oldSignerText)
+        for (var i = 0; i < 3; ++i) {
+            var code = ["unavailable", "timeout", "failed"][i]
+            probe.approval(3 + i, "asking"); probe.approval(3 + i, "error", code)
+            check("  " + code + ": the old instruction is what is left",
+                  inDialog("pendingDialog", "pendingLabel").text, probe.oldSignerText)
+        }
     }
 
     function assertEveryOtherCodeNamesItself() {
         console.log("")
-        console.log("the rest are faults, and each says which. `bad_request` is the one worth")
-        console.log("telling apart: it means the payload was refused, so retrying it unchanged")
-        console.log("cannot help — and both the shell and the signer can mint it")
-        for (var i = 0; i < 4; ++i) {
-            var code = ["timeout", "failed", "bad_request", "not_declared"][i]
-            fake.pendingApprovalHandle = ""
-            fake.pendingApprovalHandle = probe.handle
-            probe.answer({ ok: false, data: undefined, error: code })
+        console.log("no signer shows it: each fault says which")
+        for (var i = 0; i < 2; ++i) {
+            var code = ["bad_request", "not_declared"][i]
+            probe.approval(6 + i, "asking"); probe.approval(6 + i, "error", code)
             check("  " + code + " is named on screen", inDialog("pendingDialog", "pendingLabel").text,
                   "Could not reach a signer (" + code + ").")
         }
-    }
-
-    function assertAClosedPathWithdrawsTheRecord() {
-        console.log("")
-        console.log("the codes that mean the intent path is CLOSED. The keystore cannot tell")
-        console.log("'nobody is coming' from 'someone is coming, slowly' — with a dispatch in")
-        console.log("flight the signer is often not loaded yet, so silence and absence look")
-        console.log("identical there. This side knows, so it withdraws the record instead of")
-        console.log("leaving a clock to race a human")
-        for (var i = 0; i < 3; ++i) {
-            var code = ["bad_request", "not_declared", "timeout"][i]
-            var before = fake.cancelCalls
-            fake.pendingApprovalHandle = ""
-            fake.pendingApprovalHandle = probe.handle
-            probe.answer({ ok: false, data: undefined, error: code })
-            check("  " + code + " withdraws it", fake.cancelCalls - before, 1)
-        }
-    }
-
-    function assertTheFallbackCodesLeaveItAlone() {
-        console.log("")
-        console.log("...and the ONE that must not. `unavailable` may mean the signer is merely")
-        console.log("unreachable BY INTENT while still openable by hand, and that manual path")
-        console.log("is the fallback the whole design rests on — withdrawing here would delete")
-        console.log("the record the user was just told to go and approve")
-        var before = fake.cancelCalls
-        fake.pendingApprovalHandle = ""
-        fake.pendingApprovalHandle = probe.handle
-        probe.answer({ ok: false, data: undefined, error: "unavailable" })
-        check("  unavailable leaves the record standing", fake.cancelCalls - before, 0)
-        console.log("")
-        console.log("...nor `cancelled`: the Signer sends it for Back and displacement, which leave the")
-        console.log("record approvable, and for a rejection, which send_status reports in its own word")
-        var c = fake.cancelCalls
-        fake.pendingApprovalHandle = ""
-        fake.pendingApprovalHandle = probe.handle
-        probe.answer({ ok: false, data: undefined, error: "cancelled" })
-        check("  cancelled leaves it standing", fake.cancelCalls - c, 0)
-        console.log("")
-        console.log("nor does success: the send is settled by send_status, and withdrawing an")
-        console.log("approval the human just granted would be the worst outcome of all")
-        var b = fake.cancelCalls
-        fake.pendingApprovalHandle = ""
-        fake.pendingApprovalHandle = probe.handle
-        probe.answer({ ok: true, data: {}, error: "" })
-        check("  ok leaves it standing", fake.cancelCalls - b, 0)
+        check("the view withdrew nothing itself: the backend does", fake.cancelCalls, 0)
     }
 
     function assertALateAnswerMovesNothing() {
         console.log("")
-        console.log("an answer about an EARLIER send moves nothing. cancelSend withdraws whatever")
-        console.log("send is pending NOW, so acting on a late answer would end the wrong one")
+        console.log("an answer about an EARLIER send says nothing about this one")
         fake.pendingApprovalHandle = ""
-        fake.pendingApprovalHandle = "apr_earlier"
-        var late = probe.reply
         fake.pendingApprovalHandle = probe.handle
-        var before = fake.cancelCalls
-        late({ ok: false, data: undefined, error: "timeout" })
-        check("  a late timeout withdraws nothing", fake.cancelCalls - before, 0)
-        check("  ...nor writes over this send's note", inDialog("pendingDialog", "pendingLabel").text,
-              "Waiting for this transaction to be approved.")
-        probe.answer({ ok: true, data: {}, error: "" })
+        check("a new send starts with no note", view.item.approvalNote, "")
+        probe.approval(9, "error", "timeout", "apr_earlier")
+        check("  a late timeout writes nothing over this send's note",
+              inDialog("pendingDialog", "pendingLabel").text, "Waiting for you to approve this transaction in the Signer app.")
     }
 
     function assertTheReceiptCarriesTheWholeHash() {
@@ -438,9 +367,9 @@ Item {
         console.log("")
         console.log("and the empty transition asks for nothing. Clearing the handle is how")
         console.log("every send ends, so a request raised on it would fire once per send")
-        var before = probe.requests.length
+        var before = probe.asks.length + probe.qmlPath
         fake.pendingApprovalHandle = ""
-        check("clearing the handle raised no request", probe.requests.length, before)
+        check("clearing the handle raised no request", probe.asks.length + probe.qmlPath, before)
     }
 
     // ── the receipt ───────────────────────────────────────────────────────────
@@ -504,18 +433,21 @@ Item {
 
     // ── the three navigation hops ─────────────────────────────────────────────
 
+    function handoff(n, intent, st, error) {
+        var h = { n: n, intent: intent, state: st }
+        if (error) h.error = error
+        fake.handoffJson = probe.state(h)
+    }
+
     function assertNavigationHopsNameCapabilities() {
         console.log("")
-        console.log("the three hops that are pure navigation. Each was a sentence telling the")
-        console.log("user to go and find an app; each names a capability now, so a second")
-        console.log("implementation of any of them would serve this wallet unchanged")
+        console.log("the hops that are pure navigation. Each names a capability, asked by the")
+        console.log("backend, so a second implementation of any would serve this wallet unchanged")
 
-        var before = probe.requests.length
+        var before = probe.asks.length
         probe.press("manageAccountsButton")
-        check("accounts", probe.lastRequest().intent, "evm.accounts.manage")
-        check("...with no payload at all",
-              JSON.stringify(probe.lastRequest().params), "{}")
-        probe.answer({ ok: true, data: {}, error: "" })
+        check("accounts", probe.lastAsk(), "askManageAccounts")
+        probe.handoff(1, "evm.accounts.manage", "ok")
 
         // The banner only offers the button for a verdict that names something to go and do.
         fake.verifiedProxyJson = JSON.stringify({ ok: true, chainId: 11155111, mode: "required",
@@ -524,16 +456,22 @@ Item {
         check("the verified-proxy button appears with the verdict",
               node("openVerifiedProxyButton").visible, true)
         probe.press("openVerifiedProxyButton")
-        check("verified routing", probe.lastRequest().intent, "evm.verified_routing.operate")
+        check("verified routing", probe.lastAsk(), "askOperateVerifiedRouting")
 
         console.log("")
         console.log("...and the hint it sits under STAYS. Nothing guarantees a provider, so")
         console.log("those words are the instruction to follow by hand")
         check("the hint is still there", node("verifiedBannerAction").text,
               "Open Verified Proxy and press Start.")
-        probe.answer({ ok: false, data: undefined, error: "unavailable" })
+        probe.handoff(2, "evm.verified_routing.operate", "error", "unavailable")
         check("...and unavailable says so beneath it", node("intentNote").text,
               "Nothing on this device offers to do that — follow the note above.")
+        probe.handoff(3, "evm.verified_routing.operate", "asking")
+        check("a new ask clears it", view.item.intentNote, "")
+        probe.handoff(3, "evm.verified_routing.operate", "error", "failed")
+        check("another refusal is said as it came", node("intentNote").text,
+              "That request did not go through (failed).")
+        probe.handoff(4, "evm.verified_routing.operate", "asking")
 
         console.log("")
         console.log("`wait` is the one verdict with nothing to go and do: the proxy is")
@@ -544,13 +482,13 @@ Item {
         check("no button for a verdict that only asks for patience",
               node("openVerifiedProxyButton").visible, false)
 
-        check("both hops asked, and each exactly once", probe.requests.length - before, 2)
+        check("both hops asked, and each exactly once", probe.asks.length - before, 2)
+        check("...none on the QML path", probe.qmlPath, 0)
     }
 
     function assertRpcSettingsHop() {
         console.log("")
-        console.log("the endpoint hop lives in the Networks modal the scope badge opens. It used")
-        console.log("to be behind a Settings tab; there is no Settings tab now")
+        console.log("the endpoint hop lives in the Networks modal the scope badge opens")
         view.item.openNetworks()
         // A LogosDialog is a Popup: its content is reached through the dialog (see inDialog).
         var modal = find(view.item, "networkModal")
@@ -562,12 +500,9 @@ Item {
             console.log("  FAIL  openRpcSettingsButton is not in the Networks modal")
             return
         }
-        // The dialog's content is really instantiated, so this is a press rather than an
-        // assertion about a binding.
         btn.clicked()
-        check("rpc endpoints", probe.lastRequest().intent, "evm.rpc.configure")
-        check("...with no payload", JSON.stringify(probe.lastRequest().params), "{}")
-        probe.answer({ ok: true, data: {}, error: "" })
+        check("rpc endpoints", probe.lastAsk(), "askConfigureRpc")
+        probe.handoff(5, "evm.rpc.configure", "ok")
         check("...and the in-scope network is listed",
               find(page, "walletNetworkRow_11155111") !== null, true)
         check("...with its own verification setting",
@@ -593,120 +528,109 @@ Item {
         } else {
             link.activate()
         }
-        check("token lists", probe.lastRequest().intent, "evm.token_lists.configure")
-        check("...with no payload", JSON.stringify(probe.lastRequest().params), "{}")
+        check("token lists", probe.lastAsk(), "askConfigureTokenLists")
         check("...without pushing a Wallet-owned screen", nav ? nav.depth : -1, depth)
-        probe.answer({ ok: false, data: undefined, error: "unavailable" })
+        probe.handoff(6, "evm.token_lists.configure", "error", "unavailable")
         check("...and an unavailable provider is explained under the link",
               node("tokenListsIntentNote").text,
               "Nothing on this device manages token lists.")
         check("...where it is shown", node("tokenListsIntentNote").visible, true)
     }
 
+    function assertUnlockAsksTheBackend() {
+        console.log("")
+        console.log("unlocking: the locked wallets go to the backend, which asks and reads again")
+        view.item.unlockWallets(["s1", "s3"])
+        check("Unlock asks the backend with the locked wallets", probe.lastAsk(), 'askUnlockWallets {"seeds":["s1","s3"]}')
+        check("...and nothing on the QML path", probe.qmlPath, 0)
+    }
+
     // ── the other direction: this wallet PROVIDES evm.transactions.send ──────────
     //
-    // An app hands over calls and a purpose. The backend reviews and prices them, the human
-    // sees them before the signer does, and the app is answered once — with every hash, or
-    // with why not. The backend is fabricated, so what is asserted is the VIEW's half: what
-    // it asks the backend, what it shows, and what it tells the shell.
-    function assertAnotherAppsSendIsReviewedAndAnswered() {
-        console.log("")
-        console.log("another app asks this wallet to send. The request reaches the backend for")
-        console.log("review with the shell's id and the requester's attested name")
-        var root = view.item
-        fake.pendingRequestId = ""
-        fake.lastSendOutcomeJson = ""
+    // intents_module delivers an app's calls to the backend, which reviews, prices, sends and
+    // answers the app (doctests/test_intent_send.cpp runs its rules). The backend is fabricated
+    // here, so what is asserted is the VIEW's half: what it shows, and what it says yes or no to.
+    function review(id, requester, extra) {
         var calls = [{ to: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45", value: "0x0", data: "0x5ae401dc",
                        label: "Swap USDC for ETH on Uniswap V3" }]
-        shell.intentRequested("req_7", "evm.transactions.send",
-                              ({ purpose: "Swap 1000 USDC for ETH on Uniswap", calls: calls }), "uniswap_ui")
-        check("the backend is asked to review it", probe.reviewed.length, 1)
-        check("...under the shell's id", probe.reviewed[0].requestId, "req_7")
-        check("...naming the requester the shell attested", probe.reviewed[0].requester, "uniswap_ui")
-        check("...with the payload untouched", probe.reviewed[0].params.calls[0].data, "0x5ae401dc")
-        check("nothing is answered yet", probe.responses.length, 0)
+        var r = { requestId: id, requester: requester, chainId: 11155111, from: probe.me,
+                  purpose: "Swap 1000 USDC for ETH on Uniswap", tier: "normal", calls: calls }
+        for (var k in extra) r[k] = extra[k]
+        fake.intentSendJson = JSON.stringify(r)
+    }
+    function reviewDialog() { return find(view.item, "intentSendDialog") }
 
-        console.log("   the backend publishes what it checked, and the dialog shows all of it")
-        fake.intentSendJson = JSON.stringify({ requestId: "req_7", requester: "uniswap_ui", chainId: 11155111,
-                                               from: probe.me, purpose: "Swap 1000 USDC for ETH on Uniswap",
-                                               tier: "normal", calls: calls })
+    function assertAnotherAppsSendIsReviewedAndAnswered() {
+        console.log("")
+        console.log("another app asks this wallet to send. The backend puts the delivery up for")
+        console.log("review, and the dialog shows all of it")
+        var root = view.item
+        // No transitions: opening and closing land at once, where the checks read them.
+        probe.reviewDialog().enter = null
+        probe.reviewDialog().exit = null
+        fake.pendingRequestId = ""
+        fake.lastSendOutcomeJson = ""
+        probe.review("dsp_7", "uniswap_ui_backend")
         check("the review is open", root.intentSendOpen, true)
-        check("who asked", inDialog("intentSendDialog", "intentSendRequester").value, "uniswap_ui")
+        check("...and its dialog with it", probe.reviewDialog().visible, true)
+        check("who asked", inDialog("intentSendDialog", "intentSendRequester").value, "uniswap_ui_backend")
         check("what they claim it is for", inDialog("intentSendDialog", "intentSendPurpose").value,
               "Swap 1000 USDC for ETH on Uniswap")
         check("the call, with its label and contract", inDialog("intentSendDialog", "intentSendCall_0").text,
               "1. Swap USDC for ETH on Uniswap V3 · 0x68b3…Fc45")
         check("...and its calldata, whole", inDialog("intentSendDialog", "intentSendCallData_0").text, "0x5ae401dc")
+        check("unpriced, the send button waits", inDialog("intentSendDialog", "intentSendConfirm").enabled, false)
         fake.intentSendPricing = true
         check("while the sender prices it, the fee line says so", inDialog("intentSendDialog", "intentSendFee").value, "Pricing…")
-        check("...and the send button waits", inDialog("intentSendDialog", "intentSendConfirm").enabled, false)
+        check("...and the send button still waits", inDialog("intentSendDialog", "intentSendConfirm").enabled, false)
         fake.intentSendPricing = false
-        fake.intentSendJson = JSON.stringify(Object.assign(JSON.parse(fake.intentSendJson),
-                                                           { fee: { ok: true, feeCeilingWeiDisplay: "0.0004", valueWeiDisplay: "1.5", nativeSymbol: "ETH" } }))
+        probe.review("dsp_7", "uniswap_ui_backend",
+                     { fee: { ok: true, feeCeilingWeiDisplay: "0.0004", valueWeiDisplay: "1.5", nativeSymbol: "ETH" } })
         check("the fee is a ceiling, never a price", inDialog("intentSendDialog", "intentSendFee").value,
               "at most 0.0004 ETH")
         check("the ether the calls carry is the sender's sum, in ether, never bare wei",
               inDialog("intentSendDialog", "intentSendValue").value, "1.5 ETH")
         check("...and the button offers the send on the named network",
               inDialog("intentSendDialog", "intentSendConfirm").text, "Send on Sepolia (testnet)")
+        check("priced, it can be sent", inDialog("intentSendDialog", "intentSendConfirm").enabled, true)
 
-        console.log("   the human says yes: the backend sends, and the request becomes the wallet's")
-        console.log("   own pending send — same signer hand-off — while the app waits")
+        console.log("   the human says yes to the review on screen, by its id")
         pressInDialog("intentSendDialog", "intentSendConfirm")
-        check("accept reaches the backend", probe.accepted, 1)
+        check("accept reaches the backend for this review", JSON.stringify(probe.accepted), JSON.stringify(["dsp_7"]))
+        fake.intentSendSubmitting = true
+        check("while it is with the sender, nothing dismisses the dialog", probe.reviewDialog().closePolicy, 0)
+        fake.intentSendSubmitting = false
         fake.intentSendJson = ""
-        fake.pendingRequestId = "snd_7"; fake.pendingApprovalHandle = probe.handle
-        check("the signer is asked for the same send", probe.lastRequest().intent, "evm.signing.approve")
-        check("...and the app is still waiting", probe.responses.length, 0)
-        probe.answer({ ok: true })
-        fake.lastSendOutcomeJson = JSON.stringify({ status: "broadcast", hash: "0xb", hashes: ["0xa", "0xb"] })
-        fake.pendingRequestId = ""; fake.pendingApprovalHandle = ""
-        check("the outcome answers the app", probe.responses.length, 1)
-        check("...ok", probe.lastResponse().ok, true)
-        check("...with every hash", JSON.stringify(probe.lastResponse().data.hashes), JSON.stringify(["0xa", "0xb"]))
-        check("...and the status", probe.lastResponse().data.status, "broadcast")
-        check("...and the id is spent", root.intentSendRequestId, "")
+        check("the review ends, and its dialog closes", probe.reviewDialog().visible, false)
+        check("...with no decline", probe.declined.length, 0)
 
-        console.log("   declining answers `cancelled` and clears the review")
-        root.dismissOutcome(); fake.lastSendOutcomeJson = ""
-        shell.intentRequested("req_8", "evm.transactions.send", ({ purpose: "p", calls: calls }), "some_app")
-        fake.intentSendJson = JSON.stringify({ requestId: "req_8", requester: "some_app", chainId: 11155111,
-                                               from: probe.me, purpose: "p", tier: "normal", calls: calls })
+        console.log("   declining answers through the backend")
+        probe.review("dsp_8", "some_app_backend", { fee: { ok: true, feeCeilingWeiDisplay: "0.0004" } })
+        check("a new review opens the dialog again", probe.reviewDialog().visible, true)
         pressInDialog("intentSendDialog", "intentSendCancel")
-        check("the backend clears it", probe.declined, 1)
-        check("the app hears cancelled", probe.lastResponse().error, "cancelled")
-        check("...for its own request", probe.lastResponse().requestId, "req_8")
+        check("decline reaches the backend for this review", JSON.stringify(probe.declined), JSON.stringify(["dsp_8"]))
+        fake.intentSendJson = ""
 
-        console.log("   a refusal by the backend is passed on with its code and detail")
-        shell.intentRequested("req_9", "evm.transactions.send", ({ purpose: "p", calls: [] }), "some_app")
-        fake.intentSendJson = JSON.stringify({ requestId: "req_9", requester: "some_app", error: "bad_request", detail: "no calls" })
-        check("bad_request reaches the app", probe.lastResponse().error, "bad_request")
-        check("...with the reason", probe.lastResponse().data.detail, "no calls")
-        check("...and the review is not open", root.intentSendOpen, false)
+        console.log("   Escape, a press outside or a drag down is a decline too, and the next review opens")
+        probe.review("dsp_9", "some_app_backend", { fee: { ok: true, feeCeilingWeiDisplay: "0.0004" } })
+        check("the next review opens", probe.reviewDialog().visible, true)
+        probe.reviewDialog().close()
+        check("closing it declines it", JSON.stringify(probe.declined), JSON.stringify(["dsp_8", "dsp_9"]))
+        probe.review("dsp_9", "some_app_backend", { fee: { ok: true, feeCeilingWeiDisplay: "0.0005" } })
+        check("...and an update to it before the backend's answer lands leaves it shut",
+              probe.reviewDialog().visible, false)
+        fake.intentSendJson = ""
+        probe.review("dsp_10", "some_app_backend")
+        check("the next review opens again", probe.reviewDialog().visible, true)
 
-        console.log("   a rejection by the human is the app's answer too")
-        shell.intentRequested("req_10", "evm.transactions.send", ({ purpose: "p", calls: calls }), "some_app")
-        fake.intentSendJson = JSON.stringify({ requestId: "req_10", requester: "some_app", chainId: 11155111,
-                                               from: probe.me, purpose: "p", tier: "normal", calls: calls })
+        console.log("   a newer review over an open one is what the dialog shows, and what Send names")
+        probe.review("dsp_11", "app_b_backend", { fee: { ok: true, feeCeilingWeiDisplay: "0.0004" } })
+        check("still open", probe.reviewDialog().visible, true)
+        check("...naming the newer asker", inDialog("intentSendDialog", "intentSendRequester").value, "app_b_backend")
         pressInDialog("intentSendDialog", "intentSendConfirm")
+        check("Send names the review shown", probe.accepted[probe.accepted.length - 1], "dsp_11")
         fake.intentSendJson = ""
-        fake.pendingRequestId = "snd_10"; fake.pendingApprovalHandle = probe.handle
-        probe.answer({ ok: true })
-        fake.lastSendOutcomeJson = JSON.stringify({ status: "rejected" })
-        fake.pendingRequestId = ""; fake.pendingApprovalHandle = ""
-        check("rejected, in the sender's word", probe.lastResponse().error, "rejected")
-        check("...not ok", probe.lastResponse().ok, false)
-
-        console.log("   a second request over an open review ends the first")
-        root.dismissOutcome(); fake.lastSendOutcomeJson = ""
-        shell.intentRequested("req_11", "evm.transactions.send", ({ purpose: "p", calls: calls }), "app_a")
-        shell.intentRequested("req_12", "evm.transactions.send", ({ purpose: "p", calls: calls }), "app_b")
-        check("the first is answered cancelled", probe.lastResponse().requestId, "req_11")
-        check("...as such", probe.lastResponse().error, "cancelled")
-        check("...and the second is the one under review", root.intentSendRequestId, "req_12")
-        fake.intentSendJson = JSON.stringify({ requestId: "req_12", requester: "app_b", chainId: 11155111,
-                                               from: probe.me, purpose: "p", tier: "normal", calls: calls })
-        pressInDialog("intentSendDialog", "intentSendCancel")
+        check("nothing on the QML path all along", probe.qmlPath, 0)
     }
 
     // `stuck` is a broadcast that never answered: the money may be on chain. The backend only
@@ -714,28 +638,15 @@ Item {
     function assertAStuckSendIsNotCalledUnsent() {
         console.log("")
         console.log("a stuck send may already be on chain: the receipt says it is not confirmed,")
-        console.log("never that it was not sent, and the app that asked hears the sender's word")
+        console.log("never that it was not sent")
         var root = view.item
         var reason = "the broadcast has not answered; this send may already be on chain and must not be sent again"
         root.dismissOutcome(); fake.lastSendOutcomeJson = ""
-        var calls = [{ to: "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45", value: "0x0", data: "0x5ae401dc", label: "Swap" }]
-        shell.intentRequested("req_13", "evm.transactions.send", ({ purpose: "p", calls: calls }), "some_app")
-        fake.intentSendJson = JSON.stringify({ requestId: "req_13", requester: "some_app", chainId: 11155111,
-                                               from: probe.me, purpose: "p", tier: "normal", calls: calls })
-        pressInDialog("intentSendDialog", "intentSendConfirm")
-        fake.intentSendJson = ""
         fake.pendingRequestId = "snd_13"; fake.pendingApprovalHandle = probe.handle
-        probe.answer({ ok: true })
-        var before = probe.responses.length
         fake.lastSendOutcomeJson = JSON.stringify({ status: "stuck", reason: reason })
         fake.pendingRequestId = ""; fake.pendingApprovalHandle = ""
         check("stuck is titled Not confirmed", find(view.item, "sendOutcomeDialog").title, "Not confirmed")
         check("...and says why, in the sender's words", inDialog("sendOutcomeDialog", "sendOutcomeLabel").text, reason)
-        check("the app is answered once", probe.responses.length, before + 1)
-        check("...for its own request", probe.lastResponse().requestId, "req_13")
-        check("...not ok", probe.lastResponse().ok, false)
-        check("...in the sender's word", probe.lastResponse().error, "stuck")
-        check("...with the warning not to send it again", probe.lastResponse().data.reason, reason)
 
         console.log("   the other titles are unchanged")
         root.dismissOutcome()
@@ -762,8 +673,6 @@ Item {
             probe.assertSilenceIsTheNormalOutcome()
             probe.assertUnavailableRestoresTheOldInstruction()
             probe.assertEveryOtherCodeNamesItself()
-            probe.assertAClosedPathWithdrawsTheRecord()
-            probe.assertTheFallbackCodesLeaveItAlone()
             probe.assertALateAnswerMovesNothing()
             probe.assertTheSubmitWaitEndsBothWays()
             probe.assertAnUnnamedAccountBorrowsItsWalletName()
@@ -776,6 +685,7 @@ Item {
             probe.assertNavigationHopsNameCapabilities()
             probe.assertRpcSettingsHop()
             probe.assertTokenListsHop()
+            probe.assertUnlockAsksTheBackend()
             probe.assertAnotherAppsSendIsReviewedAndAnswered()
             probe.assertAStuckSendIsNotCalledUnsent()
 

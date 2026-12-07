@@ -7,9 +7,11 @@ import QtTest
 Item {
  id: probe
  width: 1040; height: 740
- property var requests: []
+ // What the view asked its backend to unlock; it never asks on Basecamp's QML intent path.
+ property var unlocks: []
+ property int qmlPath: 0
  property var logos: ({ module: function(n) { return fake }, isViewModuleReady: function(n) { return true },
-                        request: function(intent, params, done) { probe.requests.push({ intent: intent, params: params }) } })
+                        request: function() { probe.qmlPath++ } })
  readonly property string software: "0x1111111111111111111111111111111111111111"
  readonly property string card: "0x2222222222222222222222222222222222222222"
  readonly property string other: "0x3333333333333333333333333333333333333333"
@@ -77,10 +79,10 @@ function setQuoteAutoRefresh(a) {}
 function fetchTxDetails(a) {}
 function submitSend(a) {}
 function selectChain(a) {}
-function reviewIntentSend(a) {}
 function saveContact(a) {}
 function refreshPending(a) {}
 function declineIntentSend(a) {}
+function askUnlockWallets(p) { probe.unlocks.push(JSON.parse(p)) }
 function refresh(a) {}
 property int accountRefreshes: 0
 function refreshAccounts() { accountRefreshes++ }
@@ -155,8 +157,9 @@ function pollSend(a) {}
   var unlock=card ? (find(card,"accountsUnlock_Keycard") || card.actions[0]) : null
   check("each notice has its own Unlock",unlock!==null && unlock.objectName==="accountsUnlock_Keycard" && unlock.text==="Unlock")
   if (unlock) unlock.clicked()
-  var last=probe.requests[probe.requests.length-1]
-  check("...which asks for that device's wallets only",last!==undefined && last.intent==="wallets.unlock" && JSON.stringify(last.params.seeds)==='["s-card","s-shell"]')
+  var last=probe.unlocks[probe.unlocks.length-1]
+  check("...which asks the backend for that device's wallets only",last!==undefined && JSON.stringify(last.seeds)==='["s-card","s-shell"]')
+  check("...and nothing on the QML path",probe.qmlPath===0)
   fake.signerWalletsJson="[]"
   check("no wallet at all: where accounts come from instead",find(view.item,"noWalletsState").visible && !find(view.item,"accountsLocked_Keycard"))
   Qt.exit(probe.failures ? 1 : 0)

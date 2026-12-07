@@ -140,12 +140,12 @@ jobs:
             grep -q -- "--- $p.qml" /tmp/tables.log \
               || { echo "::error::probe never ran: $p"; exit 1; }
           done
-          # Ten C++ tables, the QR table, the zbar decode, and nine probes each sign off
+          # Eleven C++ tables, the QR table, the zbar decode, and nine probes each sign off
           # with one RESULT line; a probe reaching its last phase is the only thing that
           # prints one. A header with silence under it counts here and passes nothing.
-          # 10 + 1 + 1 + 9 = 21 — the floor keeps both QR sections in the run.
+          # 11 + 1 + 1 + 9 = 22 — the floor keeps both QR sections in the run.
           n=$(grep -c "RESULT: ALL PASS" /tmp/tables.log)
-          echo "sections that reported: $n"; [ "$n" -ge 21 ]
+          echo "sections that reported: $n"; [ "$n" -ge 22 ]
           n=$(grep -c "  PASS  " /tmp/tables.log)
           echo "assertions: $n"; [ "$n" -ge 1027 ]
 

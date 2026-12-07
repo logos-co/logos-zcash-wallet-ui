@@ -100,13 +100,36 @@ Send with the nonce under Advanced. A row whose nonce another transaction mined 
 "replaced": tx_sender settles it so itself, and for a sender that predates that status the
 wallet sees it from another row at the same nonce.
 
-The app also provides the `evm.transactions.send` intent for QML-only dapps. A request may
-name any enabled in-scope chain, even when it differs from the wallet's current Send cursor.
-The review names that requested network and every call before the signer sees it. Out-of-scope
-chains and inconsistent payloads are refused before approval. The app is answered once, when
-the send is final: `ok` with every hash for a broadcast, otherwise the sender's status word as
-the error. Basecamp's broker passes an error code it does not know — `stuck` is one — to the
-app as `failed`, without the data that carries the reason.
+The app provides the `evm.transactions.send` intent, through `intents_module` only: another
+app's backend asks, and this app's backend, `eth_wallet_ui_backend`, takes the delivery and puts
+it up for review. A request may name any enabled in-scope chain, even when it differs from the
+wallet's current Send cursor. The review names that requested network and every call before the
+signer sees it, and Send sends the review on screen, once it is priced. Out-of-scope chains and
+inconsistent payloads are refused before approval. The app is answered once: `cancelled` when
+the review is declined (Decline, Escape, a press outside or a drag down), and when the send is
+final, `ok` with every hash for a broadcast, otherwise the sender's status word. An answer
+carries only `intents_module`'s codes (`bad_request`, `cancelled`, `timeout`, `failed`; a
+signer's rejection is `cancelled`, `busy` and `stuck` are `failed`), and a refusal reaches the
+app with no data, so the reason is in the backend's log line. One review at a time: a newer
+delivery ends the one on screen, whose app hears `cancelled`, except while that one's send is
+being handed to the sender, when the newer one is refused as busy. `intents_module` answers an
+app `timeout` ten minutes after the wallet took its request, so the wallet drops the review a
+little before then and starts no send that could answer after it; a send still waiting on a
+signer then is withdrawn. If `intents_module` restarts, its deliveries go with it: the review
+comes down unanswered and a send made for one is withdrawn.
+
+The app asks for six intents, from its backend through `intents_module` too:
+`evm.signing.approve` (as soon as a send waits on a signer), `wallets.unlock`,
+`evm.accounts.manage`, `evm.rpc.configure`, `evm.verified_routing.operate` and
+`evm.token_lists.configure`. The view hands its backend what to ask and puts each answer in
+words. Basecamp brings the Signer up only for an ask soon after a click in the wallet, and the
+signer ask follows the send, so the waiting dialog always says to approve in the Signer app.
+`bad_request` or `not_declared` from it means no signer will show the send, which is withdrawn
+(unless it is already being broadcast); after `timeout` the Signer showed it and it stays
+approvable there. If `intents_module` restarts, a request it held ends as `failed`. Neither direction uses Basecamp's
+QML intent path, so an app still asking for a send from its view, or a provider still
+answering only there, is not reached: release this app with the apps on the other side that
+ask and answer through `intents_module`.
 
 ## Accounts and secrets
 
@@ -129,8 +152,9 @@ the header; failures belonging to other portfolio chains stay attached to those 
 
 ## Testing
 
-The local tables execute the pure state transitions, scope guards, intent validation, the
-send-status rule, the stuck-nonce rule and its replacement pricing, token identity, sweep
+The local tables execute the pure state transitions, scope guards, intent validation, who
+hears what about another app's send and when its deadline falls, what the backend makes of
+`intents_module`'s replies to its own asks, the send-status rule, the stuck-nonce rule and its replacement pricing, token identity, sweep
 behavior and QR encoder:
 
 ```bash
@@ -143,7 +167,9 @@ clear message. `doctests/eth-wallet-ui-e2e.test.yaml` builds the actual plugin a
 core modules, including `evm_assets_module`, then checks the empty-wallet UI through the QML
 inspector.
 
-`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend as a core module. Until
+`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend as a core module, and the
+intents through `intents_module` both ways (with the probe app in `tests/fixtures/intent-probe`,
+which asks for a send and provides what the wallet asks for). Until
 `logos-eth-wallet-backend` publishes its `config`, the flake hands Basecamp the backend's own
 dependencies, which the builder cannot find.
 

@@ -787,10 +787,9 @@ check("every back arrow is one size",
 # Token detail and transaction detail. Networks is a modal, the address book a tab.
 check("...on every screen there is to leave", len(backs), 2)
 
-check("the five spinner-bearing claims",
+check("the four spinner-bearing claims",
       sorted(set(re.findall(r"beginClaim\((m_\w+)", code))),
-      ["m_detailsInFlight", "m_feesInFlight", "m_intentPriceInFlight",
-       "m_resendInFlight", "m_txStatusInFlight"])
+      ["m_detailsInFlight", "m_feesInFlight", "m_resendInFlight", "m_txStatusInFlight"])
 print("   the resend holds one claim across its three legs: the receipt, the fees, the send")
 check("resendBlockedNonce: one claim for three legs, the receipt re-read first",
       in_order(fn_body("resendBlockedNonce"), "beginClaim(m_resendInFlight", ", 3, kSendCallBudgetMs)",
@@ -799,8 +798,12 @@ check("...then the fees, priced past the floor, then a quote for the human to re
       in_order(fn_body("priceResend"), "suggest_feesAsyncResult", "replacementFees(",
                "quoteResend(") and "prepare_sendAsyncResult" in fn_body("quoteResend")
       and "sendAsyncResult(" not in fn_body("quoteResend").replace("prepare_sendAsyncResult(", ""), True)
-print("   the pricing of another app's request is one of them: its spinner is the dialog's fee")
-print("   line, and its send button waits on it")
+print("   the pricing of another app's request is one at a time, keyed by the request it prices,")
+print("   and the review on screen is priced again when that one lands: its spinner is the dialog's")
+print("   fee line, and its send button waits on it")
+check("...a pricing that lands for another request prices the one on screen",
+      in_order(fn_body("priceIntentReview"), "m_intentPricing = forRequest", "prepareAsyncResult",
+               "!= forRequest", "priceIntentReview();"), True)
 check("...and the send button waits on the pricing",
       "!root.intentSendPricing" in qml_binding("intentSendDialog", "confirmEnabled"), True)
 check("...and the button it drives says it is running",
@@ -1106,16 +1109,23 @@ print("catch a name that drifted. The broker matches byte-exactly: no case foldi
 print("normalisation, because a name is a contract between separately shipped apps.")
 META = json.loads((Path(__file__).resolve().parent.parent / "metadata.json").read_text())
 declared = sorted(e["intent"] for e in META.get("uses", []) if isinstance(e, dict))
-# Both call shapes: the signing hop calls the bridge directly, the three navigation hops go
-# through `askFor`, which is this view's own wrapper around it. Naming the wrapper couples
-# this to it deliberately — renaming it fails here loudly rather than quietly measuring less.
-requested = sorted(set(re.findall(r'(?:logos\.request|askFor)\(\s*"([^"]+)"',
-                                  VIEW.read_text())))
+# The backend asks every one of them through intents_module; the view only hands it what to
+# ask. Read off the backend, where the names are, the one it provides left out.
+requested = sorted(set(re.findall(r'QStringLiteral\("((?:evm|wallets)\.[a-z_.]+)"\)', code))
+                   - {"evm.transactions.send"})
 check("every intent asked for is declared", [i for i in requested if i not in declared], [])
 check("...and every intent declared is asked for", [i for i in declared if i not in requested], [])
 check("the six hops are the whole list", declared,
       ["evm.accounts.manage", "evm.rpc.configure", "evm.signing.approve",
        "evm.token_lists.configure", "evm.verified_routing.operate", "wallets.unlock"])
+
+print()
+print("no view file asks or answers on Basecamp's QML intent path: every ask and every answer")
+print("goes through the backend and intents_module")
+VIEW_FILES = sorted(p for p in (SRC / "qml").rglob("*") if p.suffix in (".qml", ".js"))
+check("no logos.request, logos.respond or onIntentRequested in any view file",
+      [f"{p.relative_to(SRC)}: {needle}" for p in VIEW_FILES
+       for needle in ("logos.request(", "logos.respond(", "onIntentRequested") if needle in p.read_text()], [])
 
 print()
 print("`uses` entries are OBJECTS. A bare string array parses, declares nothing, and every")

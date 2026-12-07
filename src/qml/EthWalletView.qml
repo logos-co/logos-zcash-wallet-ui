@@ -96,36 +96,18 @@ Item {
 
     // ── another app's transactions: this wallet PROVIDES evm.transactions.send ──
     //
-    // The shell's id for the request being serviced, held here because the view is the one
-    // that answers the shell: the backend reviews, prices and sends, and publishes what it
-    // decided in `intentSendJson`; every answer to the requester goes through answerIntent.
-    // Empty when nothing is being serviced.
-    property string intentSendRequestId: ""
+    // intents_module delivers them to the backend, which reviews, prices and sends, answers the
+    // app, and publishes what it decided in `intentSendJson`. The view shows the review and
+    // says yes or no to the one it shows.
     readonly property var intentSend: root.ready ? j(backend.intentSendJson, "{}") : ({})
     readonly property bool intentSendOpen: root.ready && backend.intentSendJson !== ""
-                                           && root.intentSend.error === undefined
+                                           && root.intentSend.requestId !== undefined
     readonly property bool intentSendPricing: root.ready && backend.intentSendPricing
+    readonly property bool intentSendSubmitting: root.ready && backend.intentSendSubmitting
+    // Priced, with a ceiling or the sender's reason it has none: Send names what was read.
+    readonly property bool intentSendPriced: root.intentSend.fee !== undefined
+                                             || root.intentSend.feeError !== undefined
 
-    function answerIntent(ok, data, error) {
-        var id = root.intentSendRequestId
-        if (id === "") return
-        root.intentSendRequestId = ""
-        logos.respond(id, ok, data, error)
-    }
-
-    Connections {
-        target: logos
-        function onIntentRequested(requestId, intent, params, requesterName) {
-            if (intent !== "evm.transactions.send") return
-            // One review at a time. A request arriving over another ends the first: its
-            // requester is told, and the human is shown the newest ask rather than a stack.
-            if (root.intentSendRequestId !== "") root.answerIntent(false, ({}), "cancelled")
-            root.intentSendRequestId = requestId
-            root.backend.reviewIntentSend(JSON.stringify({ requestId: requestId,
-                                                           requester: requesterName,
-                                                           params: params }))
-        }
-    }
     // The outcome the user has already seen. Reset whenever a new send clears the backend's,
     // so two identical outcomes in a row still each get a receipt.
     property string dismissedOutcome: ""
@@ -141,72 +123,50 @@ Item {
         && backend.lastSendOutcomeJson !== ""
         && backend.lastSendOutcomeJson !== root.dismissedOutcome
 
-    // Ask whoever provides a capability to take over. Used for the three hops that are pure
-    // navigation: the provider declares them `handoff`, so the user stays there and this
-    // callback only ever runs to report that nobody went.
+    // Ask whoever provides a capability to take over, through the backend and intents_module.
+    // Used for the hops that are pure navigation: the provider declares them `handoff`, so the
+    // user stays there and the answer only ever matters to say that nobody went.
+    property var handoffUnavailable: ({})
     function askFor(intent, whenUnavailable) {
         root.intentNote = ""
-        logos.request(intent, ({}), function (res) {
-            if (res.ok || res.error === "cancelled") return
-            root.intentNote = res.error === "unavailable"
-                ? whenUnavailable
-                : "That request did not go through (" + res.error + ")."
-        })
+        var words = root.handoffUnavailable; words[intent] = whenUnavailable; root.handoffUnavailable = words
+        if (intent === "evm.accounts.manage") root.backend.askManageAccounts()
+        else if (intent === "evm.rpc.configure") root.backend.askConfigureRpc()
+        else if (intent === "evm.verified_routing.operate") root.backend.askOperateVerifiedRouting()
+        else if (intent === "evm.token_lists.configure") root.backend.askConfigureTokenLists()
+    }
+    readonly property var handoff: ready ? j(backend.handoffJson, "{}") : ({})
+    onHandoffChanged: {
+        var h = root.handoff
+        if (h.state === "asking") root.intentNote = ""
+        if (h.state !== "error" || h.error === "cancelled") return
+        root.intentNote = h.error === "unavailable"
+            ? (root.handoffUnavailable[h.intent] || "Nothing on this device offers to do that.")
+            : "That request did not go through (" + h.error + ")."
     }
 
     // The wallets still locked: their accounts show once the person unlocks them.
     readonly property var signerWallets: ready ? j(backend.signerWalletsJson, "[]") : []
     function unlockWallets(seeds) {
-        logos.request("wallets.unlock", ({ seeds: seeds }), function (res) {
-            if (res.ok) root.backend.refreshAccounts()
-        })
+        root.backend.askUnlockWallets(JSON.stringify({ seeds: seeds }))
     }
 
-    // Point a signer at the send now waiting on a human.
-    //
-    // The result is ADVISORY. `send_status` is what settles a send, and it has to be: the
-    // shell reports `timeout` after ten minutes while the keystore record is still alive and
-    // still approvable, the user can approve from the Signer app by hand with no intent in
-    // flight at all, and a host with no intent router answers `unavailable` locally. So this
-    // callback never moves the send — it only explains a trip that did not happen.
-    // Codes that mean the intent path is CLOSED and no human is looking at the record. The
-    // keystore cannot tell "nobody is coming" from "someone is coming, slowly" — with a
-    // dispatch in flight the signer is often not even loaded yet, so early silence and
-    // absence look identical from there. This side knows, because the dispatch completed.
-    // Cancelling here is what lets the keystore's own timer be garbage collection for a dead
-    // requester rather than a clock racing a human.
-    //
-    // `cancelled` is NOT, because it is not final. The Signer answers it for Back, for a newer
-    // request taking its screen and for Reject: the first two leave the record approvable, and
-    // a rejection reaches `send_status` in its own word. The shell's dismissed chooser says the
-    // same word, so that send waits until it expires or is cancelled here.
-    //
-    // `unavailable` is NOT, and must not be. It may mean the signer is merely unreachable BY
-    // INTENT while still openable by hand, and that manual path is the fallback this whole
-    // design rests on — withdrawing there would delete the record the user was just told to
-    // go and approve.
-    function intentPathIsClosed(error) {
-        return error === "bad_request" || error === "not_declared" || error === "timeout"
-    }
-
-    function askToApprove() {
-        var handle = root.ready ? root.backend.pendingApprovalHandle : ""
-        if (handle === "") return
-        root.approvalNote = ""
-        logos.request("evm.signing.approve", ({ handle: handle }), function (res) {
-            // An answer about a send that is no longer the pending one moves nothing.
-            if (!root.ready || root.backend.pendingApprovalHandle !== handle) return
-            // `cancelled` is not a fault to report back at them, nor the end of the send.
-            if (res.ok || res.error === "cancelled") return
-            root.approvalNote = res.error === "unavailable"
-                ? "Approve this transaction in the Signer app to send it."
-                : "Could not reach a signer (" + res.error + ")."
-            // Withdraw the approval rather than leaving it to expire. The send is settled by
-            // `send_status` either way — this only decides whether the record dies now or
-            // sits until the keystore collects it.
-            if (root.intentPathIsClosed(res.error))
-                root.backend.cancelSend()
-        })
+    // Point a signer at the send now waiting on a human. The backend asks as the handle
+    // arrives, and withdraws the send when no signer will show it. The answer is ADVISORY:
+    // `send_status` settles a send. An answer about a send that is no longer the pending one
+    // says nothing here, and `cancelled` is not a fault to report back at them. Basecamp
+    // brings the Signer up only for an ask soon after a click here, so the words always say
+    // where to approve.
+    readonly property var approvalAsk: ready ? j(backend.approvalAskJson, "{}") : ({})
+    onApprovalAskChanged: {
+        var a = root.approvalAsk
+        if (!root.ready || a.handle === undefined || a.handle !== root.backend.pendingApprovalHandle) return
+        if (a.state === "asking") root.approvalNote = ""
+        if (a.state !== "error" || a.error === "cancelled") return
+        // Still approvable in the Signer: not reached by intent, or shown and not answered.
+        root.approvalNote = a.error === "unavailable" || a.error === "timeout" || a.error === "failed"
+            ? "Approve this transaction in the Signer app to send it."
+            : "Could not reach a signer (" + a.error + ")."
     }
 
     Connections {
@@ -225,11 +185,6 @@ Item {
                 root.selectTab(3)
                 if (!root.resendSubmitted) sendPage.clearForm()
                 root.resendSubmitted = false
-            } else if (root.intentSendRequestId !== "" && root.backend.lastSendOutcomeJson !== ""
-                       && !root.intentSendOpen) {
-                // The outcome is published a beat BEFORE the id clears; whichever lands
-                // second is the one that answers, and this is that one.
-                root.answerIntentFromOutcome()
             }
         }
         function onSendErrorChanged() {
@@ -248,47 +203,33 @@ Item {
         }
         function onContactsErrorChanged() { if (root.backend.contactsError === "") root.contactsErrorSeen = "" }
 
-        // The handle arrives with the request id, and asking is the whole point of having it.
+        // A new send waiting on a signer starts with no note about the last one.
         function onPendingApprovalHandleChanged() {
-            if (root.backend.pendingApprovalHandle !== "") root.askToApprove()
+            if (root.backend.pendingApprovalHandle !== "") root.approvalNote = ""
         }
 
         // Cleared at the start of every send, which is also when a receipt already read
         // stops counting as read.
         function onLastSendOutcomeJsonChanged() {
             if (root.backend.lastSendOutcomeJson === "") root.dismissedOutcome = ""
-            // The send another app asked for has settled: it is answered with every hash,
-            // or with the sender's word for why not. Only once the pending id has cleared —
-            // the outcome is published a beat before it, and both must agree.
-            if (root.backend.lastSendOutcomeJson !== "" && root.intentSendRequestId !== ""
-                    && !root.sendPending && !root.intentSendOpen)
-                root.answerIntentFromOutcome()
         }
-        // A request the backend refused is answered with its code and the reason, and the
-        // record is cleared; a request it accepted stays on screen until the human decides.
-        function onIntentSendJsonChanged() {
-            // Parsed HERE, off the property itself: a handler on the change signal can run
-            // before the `intentSend` binding has been refreshed, and would then read the
-            // record it replaced.
-            var r = root.j(root.backend.intentSendJson, "{}")
-            if (r.error === undefined || root.intentSendRequestId === "") return
-            if (r.requestId !== undefined && r.requestId !== root.intentSendRequestId) return
-            root.answerIntent(false, ({ detail: r.detail || "" }), String(r.error))
-            root.backend.declineIntentSend()
-        }
+        // Each review opens its dialog, and the dialog closes as it ends: declined, sent, or
+        // past its deadline. A newer review over an older one stays open, now showing it.
+        function onIntentSendJsonChanged() { root.showIntentReview() }
     }
-
-    // The outcome record is the wallet's own; `answerFromOutcome` in the C++ half is the rule
-    // this mirrors, kept in step by the table that runs it.
-    function answerIntentFromOutcome() {
-        var o = root.j(root.backend.lastSendOutcomeJson, "{}")
-        if (o.status === undefined) return
-        var data = ({ status: o.status })
-        if (o.hash !== undefined) data.hash = o.hash
-        if (o.hashes !== undefined) data.hashes = o.hashes
-        if (o.reason !== undefined) data.reason = o.reason
-        root.answerIntent(o.status === "broadcast", data, o.status === "broadcast" ? "" : String(o.status))
+    // A review said no to here stays shut while the backend's answer is on its way.
+    property string declinedReview: ""
+    function showIntentReview() {
+        var r = root.j(root.backend.intentSendJson, "{}")
+        if (r.requestId !== undefined && String(r.requestId) !== root.declinedReview) intentSendDialog.open()
+        else if (r.requestId === undefined) intentSendDialog.close()
     }
+    function declineIntentReview() {
+        var id = String(root.intentSend.requestId)
+        root.declinedReview = id
+        root.backend.declineIntentSend(id)
+    }
+    onReadyChanged: if (root.ready) root.showIntentReview()
 
     // The picker follows the backend's selection, including the re-select loadAccounts makes
     // when an account leaves the keystore. At root scope for the same reason as above.
@@ -4111,11 +4052,13 @@ Item {
     // value, and the fee ceiling the sender priced. Declining answers the app `cancelled`;
     // sending makes it the wallet's own pending send, and the app hears the outcome.
     Kit.TxReviewDialog {
+        id: intentSendDialog
         objectName: "intentSendDialog"
         title: "An app asks to send"
         prefix: "intentSend"
         width: 480
-        visible: root.intentSendOpen
+        // Not dismissed while its Send is with the sender: that send answers the app.
+        closePolicy: root.intentSendSubmitting ? Popup.NoAutoClose : (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
         readonly property var fee: root.intentSend.fee !== undefined ? root.intentSend.fee : ({})
         quote: fee
         nativeSymbol: root.nativeSymbol
@@ -4139,12 +4082,15 @@ Item {
         error: root.intentSend.sendError !== undefined ? String(root.intentSend.sendError) : ""
         cancelText: "Decline"
         confirmText: root.intentSend.chainId !== undefined ? "Send on " + root.networkNameFor(root.intentSend.chainId) : "Send"
-        confirmEnabled: root.ready && !root.sendPending && !root.intentSendPricing
-        onCancelled: {
-            root.backend.declineIntentSend()
-            root.answerIntent(false, ({}), "cancelled")
-        }
-        onConfirmed: root.backend.acceptIntentSend()
+        busy: root.intentSendSubmitting
+        confirmEnabled: root.ready && !root.sendPending && !root.intentSendPricing && root.intentSendPriced
+        // Escape, a press outside or a drag down closes it too: every close that leaves the
+        // review open on the backend is a no.
+        onAboutToHide: if (root.intentSendOpen && !root.intentSendSubmitting
+                           && String(root.intentSend.requestId) !== root.declinedReview)
+                           root.declineIntentReview()
+        onCancelled: root.declineIntentReview()
+        onConfirmed: root.backend.acceptIntentSend(String(root.intentSend.requestId))
     }
 
     // ── review, before anything is asked of the sender ────────────────────────────
@@ -4225,11 +4171,11 @@ Item {
                 objectName: "pendingLabel"
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
-                // The note only appears when nobody was taken there — the normal path hands
-                // the user to the signer, so this dialog is behind them while they decide.
+                // Behind the Signer while they decide when Basecamp brought it up; and the
+                // only pointer to it when it didn't.
                 text: root.approvalNote.length > 0
                       ? root.approvalNote
-                      : "Waiting for this transaction to be approved."
+                      : "Waiting for you to approve this transaction in the Signer app."
             }
             LogosButton {
                 objectName: "cancelSendButton"

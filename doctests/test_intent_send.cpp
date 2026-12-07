@@ -7,6 +7,7 @@
 #if defined(__aarch64__)
 #  include <arm_acle.h>
 #endif
+#include "eth_wallet_ui_guard.h"
 #include "eth_wallet_ui_intent.h"
 
 namespace {
@@ -116,6 +117,82 @@ int main()
         same("a failure carries the sender's reason", a.result.value(QStringLiteral("reason")).toString(), QStringLiteral("leg 2 of 2: reverted"));
         a = answerFromOutcome(QString(), QStringLiteral("snd_4"));
         expect("no outcome yet", "answers nothing", !a.ok && a.error.isEmpty() && a.result.isEmpty());
+    }
+    std::printf("\nintents_module's codes for the wallet's words\n");
+    {
+        same("bad_request passes", intentsModuleError(QStringLiteral("bad_request")), QStringLiteral("bad_request"));
+        same("cancelled passes", intentsModuleError(QStringLiteral("cancelled")), QStringLiteral("cancelled"));
+        same("timeout passes", intentsModuleError(QStringLiteral("timeout")), QStringLiteral("timeout"));
+        same("a signer's rejection is the person saying no", intentsModuleError(QStringLiteral("rejected")), QStringLiteral("cancelled"));
+        same("busy is failed, its word in the data", intentsModuleError(QStringLiteral("busy")), QStringLiteral("failed"));
+        same("stuck is failed", intentsModuleError(QStringLiteral("stuck")), QStringLiteral("failed"));
+        same("failed stays failed", intentsModuleError(QStringLiteral("failed")), QStringLiteral("failed"));
+    }
+    std::printf("\nintents_module deliveries: who hears what\n");
+    {
+        IntentDeliveries d;
+        same("a first delivery displaces nothing", d.open(QStringLiteral("dsp_1")), QString());
+        same("a second ends the first", d.open(QStringLiteral("dsp_2")), QStringLiteral("dsp_1"));
+        same("...and is the one on screen", d.reviewing, QStringLiteral("dsp_2"));
+        same("the same delivery again displaces nothing", d.open(QStringLiteral("dsp_2")), QString());
+
+        std::printf("  declined\n");
+        same("declining another review answers nobody", d.close(QStringLiteral("dsp_1")), QString());
+        same("declining the one on screen answers it", d.close(QStringLiteral("dsp_2")), QStringLiteral("dsp_2"));
+        same("...once", d.close(QStringLiteral("dsp_2")), QString());
+
+        std::printf("  accepted, then settled\n");
+        d.open(QStringLiteral("dsp_4"));
+        expect("Send for a review not on screen", "is refused", !d.submit(QStringLiteral("dsp_x")));
+        expect("Send for the one on screen", "is taken", d.submit(QStringLiteral("dsp_4")));
+        expect("...once", "a second press is refused", !d.submit(QStringLiteral("dsp_4")));
+        same("while its send is with the sender it can't be declined", d.close(QStringLiteral("dsp_4")), QString());
+        d.accepted(QStringLiteral("snd_4"));
+        same("taken, nothing is on screen", d.reviewing, QString());
+        same("...and nothing is answered yet", d.submitting, QString());
+        same("another send settling answers nobody", d.settled(QStringLiteral("snd_x")), QString());
+        same("its own send settling answers it", d.settled(QStringLiteral("snd_4")), QStringLiteral("dsp_4"));
+        same("...once", d.settled(QStringLiteral("snd_4")), QString());
+
+        std::printf("  the sender refused it: the review stays, and may be declined or sent again\n");
+        d.open(QStringLiteral("dsp_5"));
+        d.submit(QStringLiteral("dsp_5"));
+        d.submitFailed();
+        same("still on screen", d.reviewing, QStringLiteral("dsp_5"));
+        expect("sent again", "is taken", d.submit(QStringLiteral("dsp_5")));
+        d.submitFailed();
+        same("or declined", d.close(QStringLiteral("dsp_5")), QStringLiteral("dsp_5"));
+    }
+    std::printf("\na delivery arriving while a send is being handed over is refused busy: it\n"
+                "never displaces the review being sent, whose app would hear cancelled about a send\n"
+                "that goes out\n");
+    {
+        // What the backend passes checkIntentSend as `sending`: a send waiting on a signer, or
+        // one being handed to the sender (IntentDeliveries::submitting).
+        same("busy while a send is being handed over",
+             checkIntentSend(req(R"({"purpose":"p","calls":[{"to":"0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45"}]})"),
+                             sepolia(), roster(), true).error, QStringLiteral("busy"));
+    }
+    std::printf("\na delivery's deadline: intents_module answers its app `timeout` 10 minutes after\n"
+                "the wallet took it, so the wallet ends it first and sends nothing after\n");
+    {
+        IntentDeliveries d;
+        d.open(QStringLiteral("dsp_6"));
+        expect("a review on screen at its deadline", "is dropped",
+               deliveryDeadline(d, QStringLiteral("dsp_6")) == DeliveryDeadline::DropReview);
+        d.submit(QStringLiteral("dsp_6"));
+        expect("one being handed to the sender", "is left to its answer",
+               deliveryDeadline(d, QStringLiteral("dsp_6")) == DeliveryDeadline::Nothing);
+        d.accepted(QStringLiteral("snd_6"));
+        expect("one waiting on a signer", "is withdrawn",
+               deliveryDeadline(d, QStringLiteral("dsp_6")) == DeliveryDeadline::CancelSend);
+        expect("a delivery already answered", "is nothing",
+               deliveryDeadline(d, QStringLiteral("dsp_gone")) == DeliveryDeadline::Nothing);
+        expect("Send early on", "may start", deliveryCanStillSend(60 * 1000, kSendCallBudgetMs));
+        expect("Send too close to the deadline for the sender to answer", "may not",
+               !deliveryCanStillSend(kDeliveryBackstopMs - kDeliveryMarginMs - kSendCallBudgetMs, kSendCallBudgetMs));
+        expect("the wallet's deadline", "comes before intents_module's",
+               kDeliveryBackstopMs - kDeliveryMarginMs < 10 * 60 * 1000);
     }
     std::printf("\nRESULT: %s\n", failures ? "FAILED" : "ALL PASS");
     return failures ? 1 : 0;

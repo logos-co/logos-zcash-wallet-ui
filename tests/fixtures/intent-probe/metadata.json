@@ -1,0 +1,34 @@
+{
+  "name": "eth_wallet_intent_probe",
+  "display_name": "Ethereum wallet intent probe",
+  "version": "1.0.0",
+  "type": "ui_qml",
+  "interface": "universal",
+  "category": "testing",
+  "description": "Test fixture: an app whose backend asks intents_module for the Ethereum wallet's intent, shows what came back, and answers the intents the wallet asks for as told (not a real app)",
+  "main": "eth_wallet_intent_probe_plugin",
+  "backend": "module",
+  "view": "qml/Main.qml",
+  "icon": "src/icons/icon.png",
+  "dependencies": [],
+  "interface_dependencies": [
+    { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
+  ],
+  "uses": [
+    { "intent": "evm.transactions.send" }
+  ],
+  "provides": [
+    { "intent": "evm.signing.approve" },
+    { "intent": "wallets.unlock" },
+    { "intent": "evm.accounts.manage" },
+    { "intent": "evm.rpc.configure" },
+    { "intent": "evm.verified_routing.operate" },
+    { "intent": "evm.token_lists.configure" }
+  ],
+  "codegen": { "rep": "src/eth_wallet_intent_probe.rep" },
+  "nix": {
+    "packages": { "build": [], "runtime": [] },
+    "external_libraries": [],
+    "cmake": { "find_packages": [], "extra_sources": [], "extra_include_dirs": [], "extra_link_libraries": [] }
+  }
+}

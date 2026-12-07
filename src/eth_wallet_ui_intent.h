@@ -232,3 +232,108 @@ inline IntentAnswer answerFromOutcome(const QString &lastSendOutcomeJson, const 
         a.result.insert(QStringLiteral("reason"), reason);
     return a;
 }
+
+/// The code intents_module passes on for one of the wallet's own refusal or outcome words. A
+/// provider may report bad_request, cancelled, timeout and failed only, and anything else
+/// reaches the requester as failed. The wallet's word still goes in the answer's data (`code`
+/// for a refusal, `status` for an outcome), though intents_module today hands a requester the
+/// data of an ok answer only. A signer's rejection is the person saying no, as a declined
+/// review is.
+inline QString intentsModuleError(const QString &word)
+{
+    if (word == QLatin1String("bad_request") || word == QLatin1String("cancelled")
+        || word == QLatin1String("timeout"))
+        return word;
+    if (word == QLatin1String("rejected"))
+        return QStringLiteral("cancelled");
+    return QStringLiteral("failed");
+}
+
+/// The deliveries of `evm.transactions.send` intents_module hands this wallet, from the review
+/// on screen to the send it became, and who hears what. One review at a time: a newer delivery
+/// ends the one on screen, and its asker hears `cancelled`, but never while that one's send is
+/// being handed to the sender. Then the wallet is busy and the newer one is refused (the
+/// backend checks `submitting` with the rest of checkIntentSend's `sending`). Pure, so
+/// doctests/test_intent_send.cpp runs it.
+struct IntentDeliveries {
+    /// The delivery whose review is on screen. Empty for none.
+    QString reviewing;
+    /// Its send, handed to the sender and not answered yet. The review stays up, busy.
+    QString submitting;
+    /// The delivery whose accepted send is pending on a signer, and that send's request id.
+    QString sending;
+    QString sendRequestId;
+
+    /// A review opens for `dispatch`. Returns the delivery it displaced, to be answered
+    /// `cancelled`. Never called while `submitting`: that is busy.
+    QString open(const QString &dispatch)
+    {
+        const QString was = reviewing;
+        reviewing = dispatch;
+        return was == dispatch ? QString() : was;
+    }
+    /// The review for `dispatch` ended without a send: declined, refused or past its deadline.
+    /// Returns it, to answer; nothing when it isn't the one on screen, or its send is being
+    /// submitted.
+    QString close(const QString &dispatch)
+    {
+        if (dispatch.isEmpty() || dispatch != reviewing || !submitting.isEmpty())
+            return QString();
+        reviewing.clear();
+        return dispatch;
+    }
+    /// Send was pressed on the review for `dispatch`. Only the one on screen, once.
+    bool submit(const QString &dispatch)
+    {
+        if (dispatch.isEmpty() || dispatch != reviewing || !submitting.isEmpty())
+            return false;
+        submitting = dispatch;
+        return true;
+    }
+    /// The sender refused it: the review stays up, and may be declined or sent again.
+    void submitFailed() { submitting.clear(); }
+    /// The sender took it as `requestId`: it leaves the screen and waits on a signer.
+    void accepted(const QString &requestId)
+    {
+        sending = submitting;
+        sendRequestId = requestId;
+        if (reviewing == submitting)
+            reviewing.clear();
+        submitting.clear();
+    }
+    /// The send `requestId` settled. Returns the delivery waiting on it, if it was one.
+    QString settled(const QString &requestId)
+    {
+        if (sending.isEmpty() || requestId != sendRequestId)
+            return QString();
+        const QString was = sending;
+        sending.clear();
+        sendRequestId.clear();
+        return was;
+    }
+};
+
+/// intents_module gives a provider that took a delivery this long to answer it, then answers
+/// its asker `timeout` itself (intent_broker.h, backstopMs). The wallet ends the delivery
+/// first, with this margin, and starts no send that could outlive it.
+constexpr int kDeliveryBackstopMs = 10 * 60 * 1000;
+constexpr int kDeliveryMarginMs = 15000;
+
+/// What reaching a delivery's deadline means for it.
+enum class DeliveryDeadline { Nothing, DropReview, CancelSend };
+inline DeliveryDeadline deliveryDeadline(const IntentDeliveries &d, const QString &dispatch)
+{
+    if (dispatch.isEmpty())
+        return DeliveryDeadline::Nothing;
+    if (dispatch == d.sending)
+        return DeliveryDeadline::CancelSend;
+    if (dispatch == d.reviewing && d.submitting.isEmpty())
+        return DeliveryDeadline::DropReview;
+    return DeliveryDeadline::Nothing;
+}
+/// Whether a send may still start for a delivery taken `elapsedMs` ago, given what the sender
+/// call may take: it has to have answered before the wallet's deadline for the delivery.
+inline bool deliveryCanStillSend(qint64 elapsedMs, int sendBudgetMs)
+{
+    return elapsedMs + sendBudgetMs < kDeliveryBackstopMs - kDeliveryMarginMs;
+}
