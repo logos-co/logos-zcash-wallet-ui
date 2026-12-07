@@ -166,6 +166,38 @@ private slots:
         QCOMPARE(answers("d7"), 2);
     }
 
+    // logos_host waits 10 s for the close. An answer sent before it with the full 10 s timeout, then
+    // a last 2 s try, outlasted that: the close ends at 9 s whatever is still out.
+    void theCloseEndsInsideTheHostsGrace() {
+        start();
+        intents().replies = {FakeIntents::Hold};
+        b->deliver("d8", "zcash.accounts.manage", "{}", "probe_backend");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("d8"), 1, 5000);
+        QCOMPARE(intents().responds.first().timeoutMs, 10000);
+        QElapsedTimer clock;
+        clock.start();
+        QCOMPARE(int(unload()), int(LogosShutdown::Asynchronous));
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 1, 12000);
+        QVERIFY2(clock.elapsed() >= 8500 && clock.elapsed() < 10000, qPrintable(QString::number(clock.elapsed())));
+        intents().release();  // the reply, too late
+        QTest::qWait(200);
+        QCOMPARE(finished, 1);
+        QCOMPARE(b->deliver("d9", "zcash.accounts.manage", "{}", "probe_backend"), QStringLiteral("{\"ok\":false}"));
+    }
+
+    // An answer whose call fails late in the close gets no last try that couldn't settle in time.
+    void noLastTryStartsThatCouldNotSettleInTime() {
+        start();
+        intents().replies = {FakeIntents::HoldFail};
+        b->deliver("d10", "zcash.accounts.manage", "{}", "probe_backend");
+        QTRY_COMPARE_WITH_TIMEOUT(answers("d10"), 1, 5000);
+        QCOMPARE(int(unload()), int(LogosShutdown::Asynchronous));
+        QTest::qWait(7200);  // 7.2 s + a 2 s try is past the 9 s the close has
+        intents().release();
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 1, 1000);
+        QCOMPARE(answers("d10"), 1);
+    }
+
     // A delivery while the close waits is taken and answered cancelled. One after the close is done
     // is refused: the host may tear the backend down before its answer goes out.
     void aDeliveryWhileClosingIsAnsweredCancelled() {

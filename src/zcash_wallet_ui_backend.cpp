@@ -45,6 +45,9 @@ constexpr int kAnswerAttempts = 3;
 constexpr int kAnswerRetryMs = 2000;
 // Each call made as the app closes: short, as the host waits for them only a little while.
 constexpr int kUnloadCallMs = 2000;
+// logos_host waits 10 s for the close (its kUnloadGraceMs), then tears the backend down. The
+// close is done before then, whatever is still out; a try that can't settle by then isn't made.
+constexpr int kUnloadBudgetMs = 9000;
 
 // Zatoshis arrive as JSON integers today; accept decimal strings too.
 qint64 zat(const QJsonValue &v) { return v.isString() ? v.toString().toLongLong() : v.toInteger(); }
@@ -1235,7 +1238,8 @@ void ZcashWalletUiBackend::respondIntent(const QString &dispatch, bool ok, const
 }
 
 // Each try is short once the app closes, and the one after a failure then goes at once, as the
-// last: the close waits for it, and the host only a little while for the close.
+// last, if it can settle before the close's deadline: the close waits for it, and the host only a
+// little while for the close.
 void ZcashWalletUiBackend::sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt, bool last) {
     if (dispatch.isEmpty() || !isContextReady()) {
         qWarning().noquote() << "zcash_wallet_ui: no intents_module to answer" << dispatch;
@@ -1255,7 +1259,8 @@ void ZcashWalletUiBackend::sendIntentAnswer(const QString &dispatch, bool ok, co
                 }
                 // No reply: the answer may not have arrived. Sending it again is safe, because a
                 // second copy of one that did arrive is refused.
-                if (last || attempt >= kAnswerAttempts) {
+                const bool noTime = m_unloading && m_unloadClock.elapsed() + kUnloadCallMs > kUnloadBudgetMs;
+                if (last || attempt >= kAnswerAttempts || noTime) {
                     qWarning().noquote() << "zcash_wallet_ui: could not answer" << dispatch << "after" << attempt << "tries";
                     release();
                     return;
@@ -1291,9 +1296,10 @@ void ZcashWalletUiBackend::intentsRestarted() {
 
 // Every delivery taken is answered, or waits for an answer already sent; each answer's last try
 // is short. Done once all of them, and the withdrawals, have settled: answers in flight, retries
-// and deliveries taken during the close included.
+// and deliveries taken during the close included. Or at kUnloadBudgetMs, inside the host's grace.
 LogosShutdown ZcashWalletUiBackend::aboutToUnload() {
     m_unloading = true;
+    m_unloadClock.start();
     // Held until this returns, so no reply can finish the close before then.
     hold();
     // Nothing new starts: no poll, no read, no slot's call (closing()).
@@ -1321,7 +1327,17 @@ LogosShutdown ZcashWalletUiBackend::aboutToUnload() {
         it->receipt.clear();
     }
     release();
-    return m_unloadDone ? LogosShutdown::Synchronous : LogosShutdown::Asynchronous;
+    if (m_unloadDone) return LogosShutdown::Synchronous;
+    QTimer::singleShot(kUnloadBudgetMs, Qt::PreciseTimer, this, [this] { unloadDeadline(); });
+    return LogosShutdown::Asynchronous;
+}
+
+void ZcashWalletUiBackend::unloadDeadline() {
+    if (m_unloadDone) return;
+    qWarning().noquote() << "zcash_wallet_ui: the close is done with" << m_held << "answers or withdrawals still out";
+    m_held = 0;
+    m_unloadDone = true;
+    unloadFinished();
 }
 
 bool ZcashWalletUiBackend::closing(const char *what) const {

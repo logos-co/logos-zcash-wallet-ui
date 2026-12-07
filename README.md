@@ -104,8 +104,9 @@ times out. An answer whose call to `intents_module` gets no reply is sent again,
 tries. If `intents_module` restarts or goes away, its requests go with it, and an unlock on screen
 comes down unanswered. When the app closes, every request it holds or is handed meanwhile is
 answered `cancelled`, and an answer waiting for another try gets its last one. The close lasts
-until every answer has settled, those already on their way included; a try sent during the close
-waits 2 s at most. One handed over once the close is done is refused, as an answer could no longer
+until every answer has settled, those already on their way included, but ends within 9 s, inside
+the 10 s the host waits for it; a try sent during the close waits 2 s at most, and none starts
+that couldn't settle by then. One handed over once the close is done is refused, as an answer could no longer
 go out. An app that withdraws its unlock doesn't take it off the screen: `intents_module` doesn't
 tell a provider yet
 ([logos-intents-module#14](https://github.com/logos-co/logos-intents-module/issues/14)), and the

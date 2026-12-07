@@ -84,7 +84,8 @@ public:
 protected:
     void onContextReady() override;
     // The app is closing: the deliveries it holds are answered `cancelled`, and its asks
-    // withdrawn. Done once every delivery's answer and every withdrawal has settled.
+    // withdrawn. Done once every delivery's answer and every withdrawal has settled, or just
+    // before the host stops waiting.
     LogosShutdown aboutToUnload() override;
 
 private:
@@ -156,6 +157,8 @@ private:
     // when nothing is held.
     void hold() { ++m_held; }
     void release();
+    // The host's grace is nearly up: the close is done, whatever is still out.
+    void unloadDeadline();
     // A request intents_module took that nobody waits for any more.
     void withdraw(const QString &handle, const QString &receipt);
     void askIntent(const QString &intent, const QJsonObject &params);
@@ -216,6 +219,7 @@ private:
     int m_held = 0;
     bool m_unloading = false;
     bool m_unloadDone = false;
+    QElapsedTimer m_unloadClock;
     // The requests this app asked, one per intent; `number` tells a replaced one's replies, and
     // `asking` holds those whose request() reply hasn't come.
     struct Ask { int number = 0; QString handle; QString receipt; Asking asking; };
