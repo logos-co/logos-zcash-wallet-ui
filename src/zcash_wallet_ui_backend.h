@@ -142,7 +142,8 @@ private:
     // One try at handing intents_module an answer. A reply either way is final; a call that got
     // no reply is tried again, a few times. `last`: no try after this one (the app closes).
     void sendIntentAnswer(const QString &dispatch, bool ok, const QString &error, int attempt, bool last);
-    // intents_module started over: the requests it delivered and the asks it held are gone.
+    // intents_module started over, or went away for good: the requests it delivered and the asks
+    // it held are gone.
     void intentsRestarted();
     // The app is closing: `what` doesn't start, and the log says so.
     bool closing(const char *what) const;

@@ -422,6 +422,28 @@ private slots:
         b->dismissMigrationPlan();
         QCOMPARE(b->migrationPlanJson(), QString());
     }
+
+    // ---- intents_module starting over or going away ----
+
+    // Its subscription abandoned, intents_module is gone for good: an ask it held ends failed, and
+    // the unlock on screen comes down unanswered, as when it starts over.
+    void anAskEndsWhenIntentsModuleGoesAway() {
+        start();
+        QSignalSpy asked(b, SIGNAL(intentAsked(QString,QString)));
+        b->askTorManage();
+        QTRY_COMPARE_WITH_TIMEOUT(intents().requests.size(), 1, 5000);
+        QTest::qWait(200);
+        QCOMPARE(asked.count(), 0);  // taken, waiting to settle
+        unlockOnScreen("d30");
+        intents().subscription(logos::SubStatus::Abandoned, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(asked.count(), 1, 5000);
+        QCOMPARE(asked.at(0).at(0).toString(), QStringLiteral("tor.manage"));
+        QCOMPARE(asked.at(0).at(1).toString(), QStringLiteral("failed"));
+        QCOMPARE(b->unlockRequest(), QString());
+        QCOMPARE(answers("d30"), 0);
+        // And the close has nothing left to wait for.
+        QCOMPARE(int(unload()), int(LogosShutdown::Synchronous));
+    }
 };
 
 QTEST_GUILESS_MAIN(BackendTest)

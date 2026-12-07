@@ -231,9 +231,10 @@ void ZcashWalletUiBackend::onContextReady() {
     modules().bind_intents(kIntentsModule).onSettled([this](const QString &handle) {
         QTimer::singleShot(0, this, [this, handle] { fetchAskResult(handle); });
     });
-    // Armed again: intents_module started over, and nothing it held settles.
+    // Armed again: intents_module started over. Abandoned: it went away for good. Either way
+    // nothing it held settles.
     modules().bind_intents(kIntentsModule).onSubscriptionStatus([this](logos::SubStatus status, std::uint64_t generation) {
-        if (status == logos::SubStatus::Armed && generation > 1)
+        if ((status == logos::SubStatus::Armed && generation > 1) || status == logos::SubStatus::Abandoned)
             QTimer::singleShot(0, this, [this] { intentsRestarted(); });
     });
     QObject::connect(&m_sendPoll, &QTimer::timeout, [this] { pollSend(); });
