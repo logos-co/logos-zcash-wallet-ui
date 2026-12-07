@@ -242,6 +242,87 @@ private slots:
         start();
         QCOMPARE(int(unload()), int(LogosShutdown::Synchronous));
     }
+
+    // ---- reads: one of a kind out at a time, and no reply older than the newest applies ----
+    // The backend's calls are synchronous and nest, so a read that waits lets the timers and the
+    // person's slots run inside it, and its reply lands after theirs.
+
+    // The read poll retries Tor use every 3 s while it is unread; a read still out started another.
+    void aPollStartsNoReadWhileOneIsOut() {
+        wallet().slow("tor_use", 3500, [] { return QStringLiteral("{\"ok\":true,\"torUse\":\"all\"}"); });
+        start();  // refresh() reads Tor use, slowly; the poll fires meanwhile
+        QCOMPARE(wallet().mostInFlight.value("tor_use"), 1);
+        QCOMPARE(parse(b->torUseJson()).value("torUse").toString(), QStringLiteral("all"));
+    }
+
+    // A read out when the person saves lands after the save's own read: it put the old choice back.
+    void aReadOlderThanASaveIsDropped() {
+        QString stored = QStringLiteral("none"), refused = QStringLiteral("not saved");
+        int reads = 0;
+        wallet().answers["tor_use"] = [this, &stored, &refused, &reads](const QVariantList &) {
+            const QString reply = QStringLiteral("{\"ok\":true,\"torUse\":\"%1\"}").arg(stored);
+            if (++reads == 1) refused = b->setTorUse("all");  // saved while the first read is out
+            return reply;
+        };
+        wallet().answers["set_tor_use"] = [&stored](const QVariantList &a) {
+            stored = a.value(0).toString();
+            return QStringLiteral("{\"ok\":true}");
+        };
+        start();
+        QCOMPARE(refused, QString());
+        QCOMPARE(reads, 2);
+        QCOMPARE(parse(b->torUseJson()).value("torUse").toString(), QStringLiteral("all"));
+    }
+
+    // A read out when the network switches describes the old one.
+    void aReadFromBeforeANetworkSwitchIsDropped() {
+        QString network = QStringLiteral("mainnet");
+        bool switched = false;
+        wallet().answers["servers"] = [this, &network, &switched](const QVariantList &) {
+            const QString reply = QStringLiteral("{\"ok\":true,\"network\":\"%1\"}").arg(network);
+            if (!switched) { switched = true; b->setActiveNetwork("testnet"); }
+            return reply;
+        };
+        wallet().answers["set_active_network"] = [&network](const QVariantList &a) {
+            network = a.value(0).toString();
+            return QStringLiteral("{\"ok\":true}");
+        };
+        start();
+        QCOMPARE(parse(b->serversJson()).value("network").toString(), QStringLiteral("testnet"));
+    }
+
+    // A job's status read waits; job_finished started another meanwhile, and both settled the job.
+    void aJobIsReadOneReadAtATime() {
+        start();
+        wallet().answer("open_wallet", "{\"ok\":true,\"jobId\":\"j1\"}");
+        wallet().slow("job_status", 1000,
+                      [] { return QStringLiteral("{\"ok\":true,\"state\":\"failed\",\"error\":\"invalid password\"}"); },
+                      [this] { if (wallet().count("job_status") == 1) wallet().jobFinished("j1", "failed"); });
+        b->openWallet("w", "pw");
+        const int refreshes = wallet().count("list_wallets");
+        QTRY_VERIFY_WITH_TIMEOUT(!b->busy(), 10000);
+        QTest::qWait(1500);
+        QCOMPARE(wallet().mostInFlight.value("job_status"), 1);
+        QCOMPARE(wallet().count("list_wallets") - refreshes, 1);  // settled once
+        QCOMPARE(parse(b->lastJobJson()).value("state").toString(), QStringLiteral("failed"));
+    }
+
+    // A send's status read that lands after the person dismissed it put it back on screen.
+    void aSendReadAfterItLeftTheScreenIsDropped() {
+        start();
+        wallet().answer("prepare_send", "{\"ok\":true,\"requestId\":\"s1\"}");
+        bool dismissed = false;
+        wallet().answers["send_status"] = [this, &dismissed](const QVariantList &) {
+            if (!dismissed) { dismissed = true; b->dismissSend(); }
+            return QStringLiteral("{\"ok\":true,\"requestId\":\"s1\",\"state\":\"previewed\"}");
+        };
+        b->prepareSend("u1abc", "0.1", "", false);
+        QVERIFY(dismissed);
+        QCOMPARE(b->sendRequestId(), QString());
+        QCOMPARE(b->sendStatusJson(), QStringLiteral("{}"));
+        QTest::qWait(1000);
+        QCOMPARE(b->sendStatusJson(), QStringLiteral("{}"));
+    }
 };
 
 QTEST_GUILESS_MAIN(BackendTest)

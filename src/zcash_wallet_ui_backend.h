@@ -95,16 +95,29 @@ private:
     QString settingsChange(const QString &reply);
     QString callByName(const char *method, const QVariantList &args, bool *unknown = nullptr);
     QString settingsByName(const char *method, const QVariantList &args);
-    void loadTorUse();
-    void loadStatus();
+    // `periodic`: a poll's or an event's read, which waits for one of its kind already out.
+    void loadTorUse(bool periodic = false);
+    void loadStatus(bool periodic = false);
     void loadRegistry();
-    void loadSync();
-    void loadBalances();
-    void loadReceive();
+    void loadSync(bool periodic = false);
+    void loadBalances(bool periodic = false);
+    void loadReceive(bool periodic = false);
     void loadServers();
-    void loadServerHealth();
+    void loadServerHealth(bool periodic = false);
     void clearWalletReads();
+    // `quiet`: a re-read nobody asked for, periodic too.
     void readHistory(bool quiet);
+    // The backend's calls are synchronous and nest: a timer or an event can start a read while
+    // another is out, and the older one's reply lands last, over the newer.
+    enum ReadKind { StatusRead, RegistryRead, SyncRead, BalancesRead, ReceiveRead, ServersRead, HealthRead,
+                    TorUseRead, HistoryRead, ReadKinds };
+    struct ReadTicket { ReadKind kind = StatusRead; quint64 n = 0; quint64 gen = 0; };
+    // A periodic read isn't started while one of its kind is out; one an action needs is. False:
+    // not started.
+    bool beginRead(ReadKind kind, bool periodic, ReadTicket &ticket);
+    // Its reply came: true when it still applies, as the newest read of its kind started, and
+    // none started before a network switch or a saved setting.
+    bool endRead(const ReadTicket &ticket);
     void syncHistoryToHeight();
     void track(const QString &reply, const QString &kind, const QString &name);
     void pollJob();
@@ -146,6 +159,15 @@ private:
     void finishAsk(const QString &intent, const QString &outcome);
 
     QTimer m_readPoll;
+    quint64 m_readSeq[ReadKinds] = {};
+    int m_readsOut[ReadKinds] = {};
+    // Bumped by a network switch and by a saved setting: a read started before then is stale.
+    quint64 m_readGen = 0;
+    // job_status() and send_status() are read one at a time; a reply for a job or send no longer
+    // followed is dropped.
+    bool m_jobReading = false;
+    bool m_sendReading = false;
+    bool m_migrationJobReading = false;
     QTimer m_jobPoll;
     QTimer m_sendPoll;
     QTimer m_migrationJobPoll;
