@@ -9,7 +9,7 @@
 #include "eth_wallet_ui_intent.h"
 #include "eth_wallet_ui_scope.h"
 #include "rep_eth_wallet_ui_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 
 // The Ethereum wallet UI backend.
 //
@@ -22,7 +22,7 @@
 // deciding whether a reply is rendered is executed by doctests/test_apply.cpp rather than
 // described by a grep over this file.
 class EthWalletUiBackend : public EthWalletUiSimpleSource,
-                           public LogosUiPluginContext
+                           public LogosModuleContext
 {
 public:
     EthWalletUiBackend();

@@ -143,6 +143,10 @@ clear message. `doctests/eth-wallet-ui-e2e.test.yaml` builds the actual plugin a
 core modules, including `evm_assets_module`, then checks the empty-wallet UI through the QML
 inspector.
 
+`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend as a core module. Until
+`logos-eth-wallet-backend` publishes its `config`, the flake hands Basecamp the backend's own
+dependencies, which the builder cannot find.
+
 ## Build
 
 ```bash

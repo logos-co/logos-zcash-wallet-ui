@@ -8,6 +8,7 @@
   "description": "View EVM assets and activity across enabled networks, and send on an explicitly selected chain. Holds no key material.",
   "author": "Logos Core Team",
   "main": "eth_wallet_ui_plugin",
+  "backend": "module",
   "icon": "src/icons/eth_wallet.png",
   "view": "qml/EthWalletView.qml",
   "dependencies": [
