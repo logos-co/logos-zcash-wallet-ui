@@ -163,13 +163,16 @@ python3 doctests/assert_ui.py --grep-only
 ```
 
 View probes run automatically when a Qt Quick runtime is available and otherwise skip with a
-clear message. `doctests/eth-wallet-ui-e2e.test.yaml` builds the actual plugin and its seven
+clear message. `probe_narrow_width.qml` loads the view at 290 px, what it gets in a 390 px
+Basecamp window, and checks every screen fits, every dialog is a bottom sheet and every menu
+and select is one in a phone-wide window, and that none is at 1180 px.
+`doctests/eth-wallet-ui-e2e.test.yaml` builds the actual plugin and its seven
 core modules, including `evm_assets_module`, then checks the empty-wallet UI through the QML
 inspector.
 
-`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend as a core module, and the
+`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp: the backend as a core module, the
 intents through `intents_module` both ways (with the probe app in `tests/fixtures/intent-probe`,
-which asks for a send and provides what the wallet asks for). Until
+which asks for a send and provides what the wallet asks for), and the narrow width. Until
 `logos-eth-wallet-backend` publishes its `config`, the flake hands Basecamp the backend's own
 dependencies, which the builder cannot find.
 

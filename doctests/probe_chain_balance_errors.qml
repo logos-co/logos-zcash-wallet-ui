@@ -132,6 +132,11 @@ Item {
                 check("the symbol carries the explanation",
                       find(view.item, "balanceError_11155111:native").description,
                       "Sepolia balances unavailable: endpoint timed out")
+                // On the screen, beside the row: a phone has no pointer for the tooltip.
+                check("the failed row says why in words", shown("balanceErrorText_11155111:native"), true)
+                check("...the provider's explanation", find(view.item, "balanceErrorText_11155111:native").text,
+                      "Balance unavailable: endpoint timed out")
+                check("the successful row says nothing of it", shown("balanceErrorText_1:native"), false)
                 check("there is no detached failure banner", find(view.item, "balanceFailuresFrame"), null)
                 check("the header says scope only", find(view.item, "chainChip").text,
                       "MAINNETS + TESTNETS")
@@ -146,6 +151,9 @@ Item {
                 check("detail error is visible", shown("tokenDetailBalanceError"), true)
                 check("detail error carries the explanation",
                       find(view.item, "tokenDetailBalanceError").description,
+                      "Sepolia balances unavailable: endpoint timed out")
+                check("...and says it in words, not only in a tooltip", shown("tokenDetailBalanceErrorText"), true)
+                check("...the same words", find(view.item, "tokenDetailBalanceErrorText").text,
                       "Sepolia balances unavailable: endpoint timed out")
                 view.item.openNetworks()
             } else {

@@ -783,7 +783,7 @@ print("   and every back arrow is the same size, so leaving one screen looks lik
 print("   any other")
 backs = [b for b in icon_buttons if "iconArrowLeft" in b]
 check("every back arrow is one size",
-      sorted({re.search(r"iconSize: (\d+)", b).group(1) for b in backs}), ["20"])
+      sorted({re.search(r"iconSize: ([\w.]+)", b).group(1) for b in backs}), ["Theme.size.iconMedium"])
 # Token detail and transaction detail. Networks is a modal, the address book a tab.
 check("...on every screen there is to leave", len(backs), 2)
 

@@ -5,6 +5,7 @@ import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import Logos.Controls
 import Logos.Icons
+import Logos.Layouts
 import Logos.Theme
 import "kit" as Kit
 import "qrcodegen.js" as QrGen
@@ -309,7 +310,7 @@ Item {
         property url chevron
 
         Layout.fillWidth: true
-        implicitHeight: 44
+        implicitHeight: Theme.size.touchTarget
         font.pixelSize: Theme.typography.panelTitleText
         font.weight: Theme.typography.weightMedium
 
@@ -322,8 +323,8 @@ Item {
                 verticalCenter: parent.verticalCenter
                 rightMargin: Theme.spacing.medium
             }
-            width: 16
-            height: 16
+            width: Theme.size.iconSmall
+            height: Theme.size.iconSmall
             source: entry.chevron
             rotation: -90
         }
@@ -1104,8 +1105,8 @@ Item {
         id: glyph
         property string symbol: ""
         property url logoSource: ""
-        implicitWidth: 32
-        implicitHeight: 32
+        implicitWidth: Theme.size.controlSmall
+        implicitHeight: Theme.size.controlSmall
 
         Rectangle {
             anchors.fill: parent
@@ -1156,7 +1157,11 @@ Item {
                 text: nrow.label
                 color: Theme.palette.textSecondary
                 font.pixelSize: Theme.typography.secondaryText
+                // A column of labels on a wide card; on a phone it gives the name its room.
                 Layout.preferredWidth: 132
+                Layout.maximumWidth: 132
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
             }
             LogosText {
                 objectName: nrow.objectName.length > 0 ? nrow.objectName + "Name" : ""
@@ -1168,10 +1173,11 @@ Item {
                 elide: Text.ElideRight
             }
         }
+        // Right-aligned under the name, across the whole row: on a phone the label's column
+        // would leave the address a third of the line.
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.spacing.small
-            Item { Layout.preferredWidth: 132 }
             LogosSelectableText {
                 objectName: nrow.objectName.length > 0 ? nrow.objectName + "Address" : ""
                 Layout.fillWidth: true
@@ -1247,25 +1253,35 @@ Item {
         Layout.fillWidth: true
         spacing: Theme.spacing.medium
 
+        // A column of labels on a wide card; on a phone it gives the value its room.
         LogosText {
             text: row.label
             color: Theme.palette.textSecondary
             font.pixelSize: Theme.typography.secondaryText
             Layout.preferredWidth: 132
+            Layout.maximumWidth: 132
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignTop
+            wrapMode: Text.WordWrap
         }
-        Item { Layout.fillWidth: true }
 
+        // The room left, right-aligned, and wrapped there: a value cut at the card's edge is a
+        // figure nobody can read.
         LogosText {
             visible: row.copyValue.length === 0
+            Layout.fillWidth: true
             textFormat: Text.PlainText
             text: row.value
             font.family: row.mono ? Theme.typography.mono : Theme.typography.publicSans
             horizontalAlignment: Text.AlignRight
-            elide: Text.ElideRight
+            wrapMode: Text.Wrap
         }
         RowLayout {
             visible: row.copyValue.length > 0
+            Layout.fillWidth: true
             spacing: Theme.spacing.small
+            Item { Layout.fillWidth: true }
+            // Already short: kept whole, at the end of the row.
             LogosSelectableText {
                 text: row.value
                 font.family: row.mono ? Theme.typography.mono : Theme.typography.publicSans
@@ -1340,35 +1356,39 @@ Item {
                 contentItem: ColumnLayout {
                     id: rowBody
                     spacing: 2
-                    RowLayout {
+                    // The network and the status beside the title, under it on a phone.
+                    LogosItemLayout {
                         Layout.fillWidth: true
+                        spacing: Theme.spacing.small
                         LogosText {
                             objectName: "txTitle_" + modelData.hash
                             textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
                             text: root.txTitle(modelData)
                         }
-                        Item { Layout.fillWidth: true }
-                        // Tags in the Keycard app's style (bold coloured text, no border): the
-                        // bordered badge is kept for the title's scope chip.
-                        LogosText {
-                            objectName: "txChain_" + modelData.hash
-                            text: root.networkNameFor(modelData.chainId)
-                            textFormat: Text.PlainText
-                            font.weight: Theme.typography.weightBold
-                            font.pixelSize: Theme.typography.secondaryText
-                            color: root.networkById(modelData.chainId).testnet === true
-                                   ? Theme.palette.accentOrange : Theme.palette.textSecondary
-                        }
-                        LogosText { text: "·"; color: Theme.palette.textSecondary; font.pixelSize: Theme.typography.secondaryText }
-                        // The badge the receipt sweep moves from pending to confirmed.
-                        LogosText {
-                            objectName: "txStatus_" + modelData.hash
-                            text: root.statusText(modelData)
-                            textFormat: Text.PlainText
-                            font.weight: Theme.typography.weightBold
-                            font.pixelSize: Theme.typography.secondaryText
-                            color: root.statusColor(modelData)
-                        }
+                        meta: [
+                            // Tags in the Keycard app's style (bold coloured text, no border): the
+                            // bordered badge is kept for the title's scope chip.
+                            LogosText {
+                                objectName: "txChain_" + modelData.hash
+                                text: root.networkNameFor(modelData.chainId)
+                                textFormat: Text.PlainText
+                                font.weight: Theme.typography.weightBold
+                                font.pixelSize: Theme.typography.secondaryText
+                                color: root.networkById(modelData.chainId).testnet === true
+                                       ? Theme.palette.accentOrange : Theme.palette.textSecondary
+                            },
+                            LogosText { text: "·"; color: Theme.palette.textSecondary; font.pixelSize: Theme.typography.secondaryText },
+                            // The badge the receipt sweep moves from pending to confirmed.
+                            LogosText {
+                                objectName: "txStatus_" + modelData.hash
+                                text: root.statusText(modelData)
+                                textFormat: Text.PlainText
+                                font.weight: Theme.typography.weightBold
+                                font.pixelSize: Theme.typography.secondaryText
+                                color: root.statusColor(modelData)
+                            }
+                        ]
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -1388,13 +1408,23 @@ Item {
                         LogosText {
                             objectName: "txOrigin_" + modelData.hash
                             visible: modelData.kind === "call"
+                            Layout.fillWidth: true
+                            // Whole pixels: a layout rounds the width it gives, and a hair short wraps the line.
+                            Layout.preferredWidth: Math.ceil(implicitWidth)
+                            Layout.maximumWidth: Math.ceil(implicitWidth)
                             textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
                             color: Theme.palette.textSecondary
                             text: root.txOrigin(modelData)
                         }
                         LogosText {
                             visible: modelData.kind !== "call"
+                            Layout.fillWidth: true
+                            // Whole pixels: a layout rounds the width it gives, and a hair short wraps the line.
+                            Layout.preferredWidth: Math.ceil(implicitWidth)
+                            Layout.maximumWidth: Math.ceil(implicitWidth)
                             textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
                             color: Theme.palette.textSecondary
                             text: "To: " + root.namedAddr(modelData.to)
                         }
@@ -1424,22 +1454,35 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.spacing.medium
+        anchors.topMargin: Theme.spacing.medium
+        anchors.bottomMargin: Theme.spacing.medium
+        anchors.leftMargin: Theme.pageMargin(root.width)
+        anchors.rightMargin: Theme.pageMargin(root.width)
         spacing: Theme.spacing.small
 
         // Top bar: title + description (with the help (i) at the title level, Keycard-style) on
         // the left; the apps selector, the account picker and the network-scope badge on the right.
-        RowLayout {
+        LogosItemLayout {
+            objectName: "walletHeader"
             Layout.fillWidth: true
             spacing: Theme.spacing.medium
 
             ColumnLayout {
-                Layout.fillWidth: true
                 spacing: 2
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
-                    LogosText { text: "Ethereum Wallet"; color: Theme.palette.text; font.pixelSize: 28; font.weight: Theme.typography.weightBold }
+                    LogosText {
+                        // Whole pixels: a layout rounds the width it gives, and a hair short wraps the line.
+                        Layout.preferredWidth: Math.ceil(implicitWidth)
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
+                        Layout.fillWidth: true
+                        text: "Ethereum Wallet"
+                        color: Theme.palette.text
+                        font.pixelSize: Theme.typography.titleText
+                        font.weight: Theme.typography.weightBold
+                        wrapMode: Text.WordWrap
+                    }
                     LogosInfoButton {
                         objectName: "walletHelp"
                         title: "Ethereum Wallet"
@@ -1448,52 +1491,66 @@ Item {
                     }
                     Item { Layout.fillWidth: true }
                 }
-                LogosText { text: "Your Ethereum accounts, tokens and activity."; color: Theme.palette.textSecondary; font.pixelSize: Theme.typography.secondaryText }
-            }
-
-            // Apps / accounts manager — kept in every state (including fully locked, to add accounts).
-            HoverIcon {
-                objectName: "manageAccountsButton"
-                Layout.alignment: Qt.AlignVCenter
-                size: 32; iconSize: 16
-                iconSource: LogosIcons.grid
-                ToolTip.text: "Accounts"; ToolTip.visible: hovered; ToolTip.delay: 400
-                onClicked: root.askFor("evm.accounts.manage", "No app on this device manages accounts.")
-            }
-
-            // Compact one-line account picker. Its dropdown carries a locked-wallets block, so in
-            // the mixed state no separate banner is shown. Hidden when nothing is unlocked.
-            Accounts.CompactAccountPicker {
-                id: accountPicker
-                objectName: "accountPicker"
-                visible: !root.noAccounts
-                Layout.alignment: Qt.AlignVCenter
-                Layout.preferredWidth: Math.min(320, root.width * 0.42)
-                entries: root.accountEntries
-                currentKey: root.selected
-                copyable: true
-                enabled: root.ready && root.accounts.length > 0
-                lockedWallets: Roster.lockedWallets(root.signerWallets)
-                onPicked: function (entry) { if (root.ready) root.backend.selectAccount(entry.address) }
-                onCopied: function (v) { root.lastCopiedValue = v }
-                onUnlock: function (seeds) { root.unlockWallets(seeds) }
-                Connections {
-                    target: accountPicker.popup
-                    function onOpened() { if (root.ready) root.backend.refreshAccounts() }
+                LogosText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "Your Ethereum accounts, tokens and activity."
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: Theme.typography.secondaryText
                 }
             }
 
-
-            // The portfolio scope, as a button: opens the network modal, titled by the scope.
-            LogosBadge {
-                id: chainChip
-                objectName: "chainChip"
-                Layout.alignment: Qt.AlignVCenter
-                text: root.scopeLabel
-                color: root.networkScope === "testnets" || root.networkScope === "both" ? Theme.palette.accentOrange : Theme.palette.success
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: networkModal.open() }
-            }
+            // Beside the title while it keeps its room; under it on a phone, the picker taking
+            // the line and the scope badge the next.
+            meta: [
+                // Apps / accounts manager — kept in every state (including fully locked, to add
+                // accounts).
+                HoverIcon {
+                    objectName: "manageAccountsButton"
+                    Layout.alignment: Qt.AlignVCenter
+                    size: Theme.size.controlSmall; iconSize: Theme.size.iconSmall
+                    iconSource: LogosIcons.grid
+                    Accessible.name: "Accounts"
+                    ToolTip.text: "Accounts"; ToolTip.visible: hovered; ToolTip.delay: 400
+                    onClicked: root.askFor("evm.accounts.manage", "No app on this device manages accounts.")
+                },
+                // Compact one-line account picker. Its dropdown carries a locked-wallets block, so
+                // in the mixed state no separate banner is shown. Hidden when nothing is unlocked.
+                Accounts.CompactAccountPicker {
+                    id: accountPicker
+                    objectName: "accountPicker"
+                    visible: !root.noAccounts
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.preferredWidth: Math.min(320, root.width * 0.42)
+                    // Under the title it takes the line, and starts its own below the button
+                    // rather than shrinking past a readable name and address.
+                    Layout.minimumWidth: 160
+                    Layout.maximumWidth: 320
+                    Layout.fillWidth: true
+                    entries: root.accountEntries
+                    currentKey: root.selected
+                    copyable: true
+                    enabled: root.ready && root.accounts.length > 0
+                    lockedWallets: Roster.lockedWallets(root.signerWallets)
+                    onPicked: function (entry) { if (root.ready) root.backend.selectAccount(entry.address) }
+                    onCopied: function (v) { root.lastCopiedValue = v }
+                    onUnlock: function (seeds) { root.unlockWallets(seeds) }
+                    Connections {
+                        target: accountPicker.popup
+                        function onOpened() { if (root.ready) root.backend.refreshAccounts() }
+                    }
+                },
+                // The portfolio scope, as a button: opens the network modal, titled by the scope.
+                LogosBadge {
+                    id: chainChip
+                    objectName: "chainChip"
+                    Layout.alignment: Qt.AlignVCenter
+                    text: root.scopeLabel
+                    color: root.networkScope === "testnets" || root.networkScope === "both" ? Theme.palette.accentOrange : Theme.palette.success
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: networkModal.open() }
+                }
+            ]
         }
 
         // Fully locked only: one notice per device app, as the picker's footer groups them, so a
@@ -1634,11 +1691,11 @@ Item {
                 spacing: Theme.spacing.small
                 Repeater {
                     model: root.blockedNonces
-                    RowLayout {
+                    // The resend beside the explanation while it has the room, under it on a phone.
+                    LogosItemLayout {
                         Layout.fillWidth: true
                         spacing: Theme.spacing.small
                         ColumnLayout {
-                            Layout.fillWidth: true
                             spacing: Theme.spacing.tiny
                             LogosText {
                                 objectName: "stuckNonce_" + modelData.chainId
@@ -1659,13 +1716,15 @@ Item {
                                 text: root.stuckNonceHint(modelData)
                             }
                         }
-                        LogosButton {
-                            objectName: "resendNonceButton_" + modelData.chainId
-                            visible: modelData.resend !== undefined
-                            enabled: root.ready && !root.sendPending && !root.resendLoading
-                            text: root.resendLoading ? "Resending…" : "Resend with current fees"
-                            onClicked: root.backend.resendBlockedNonce(modelData.chainId)
-                        }
+                        meta: [
+                            LogosButton {
+                                objectName: "resendNonceButton_" + modelData.chainId
+                                visible: modelData.resend !== undefined
+                                enabled: root.ready && !root.sendPending && !root.resendLoading
+                                text: root.resendLoading ? "Resending…" : "Resend with current fees"
+                                onClicked: root.backend.resendBlockedNonce(modelData.chainId)
+                            }
+                        ]
                     }
                 }
             }
@@ -1684,7 +1743,7 @@ Item {
             // Gated here rather than on each child: an invisible item is excluded from the
             // layout, so with no error the row occupies nothing at all.
             visible: root.ready && root.backend.lastError.length > 0
-            spacing: 8
+            spacing: Theme.spacing.small
 
             LogosText {
                 objectName: "errorLabel"
@@ -1775,8 +1834,8 @@ Item {
                             HoverIcon {
                                 objectName: "balancesRefreshButton"
                                 visible: root.tokens.length > 0
-                                size: 32
-                                iconSize: 16
+                                size: Theme.size.controlSmall
+                                iconSize: Theme.size.iconSmall
                                 iconSource: root.iconRefresh
                                 enabled: root.ready && !root.balancesLoading
                                 ToolTip.text: "Refresh balances"
@@ -1789,6 +1848,13 @@ Item {
                             LogosText {
                                 objectName: "tokenSortLabel"
                                 visible: root.tokens.length > 0
+                                // Wraps on a phone, where the strip's buttons leave it less than a line.
+                                Layout.fillWidth: true
+                                // Whole pixels: a layout rounds the width it gives, and a hair short wraps the line.
+                                Layout.preferredWidth: Math.ceil(implicitWidth)
+                                Layout.maximumWidth: Math.ceil(implicitWidth)
+                                horizontalAlignment: Text.AlignRight
+                                wrapMode: Text.WordWrap
                                 textFormat: Text.PlainText
                                 text: root.tokenSortLabel(root.tokenSort)
                                 color: Theme.palette.textSecondary
@@ -1800,8 +1866,8 @@ Item {
                                 id: tokenSortButton
                                 objectName: "tokenSortButton"
                                 visible: root.tokens.length > 0
-                                size: 32
-                                iconSize: 16
+                                size: Theme.size.controlSmall
+                                iconSize: Theme.size.iconSmall
                                 iconSource: root.iconList
                                 enabled: root.ready
                                 onClicked: tokenSortMenu.popupUnder(tokenSortButton)
@@ -1831,7 +1897,6 @@ Item {
                             font.pixelSize: Theme.typography.secondaryText
                             text: root.intentNote
                         }
-
                         LogosListView {
                             objectName: "tokenList"
                             // Under the strip, so a row never scrolls behind the control
@@ -1855,8 +1920,9 @@ Item {
                                 readonly property var balanceFailure: root.balanceFailureFor(modelData)
                                 width: ListView.view ? ListView.view.width : 0
                                 // The component hard-binds 36; a taller contentItem clips
-                                // without this.
-                                implicitHeight: 56
+                                // without this. Taller again when a failure is said in words.
+                                implicitHeight: Math.max(Theme.size.touchTarget + Theme.spacing.medium,
+                                                         contentItem.implicitHeight + topPadding + bottomPadding)
                                 radius: Theme.spacing.radiusSmall
                                 onClicked: root.openTokenDetail(root.tokenKey(modelData))
 
@@ -1869,15 +1935,21 @@ Item {
                                     }
 
                                     ColumnLayout {
+                                        Layout.fillWidth: true
                                         spacing: 0
+                                        // Each line fills the column and keeps its words at the
+                                        // start, so the balance stays at the row's end.
                                         RowLayout {
-                                            spacing: Theme.spacing.tiny
+                                            Layout.fillWidth: true
+                                            spacing: 0
                                             LogosText {
+                                                objectName: "tokenSymbol_" + root.tokenKey(modelData)
                                                 textFormat: Text.PlainText
                                                 text: modelData.symbol
                                                 font.weight: Theme.typography.weightMedium
                                             }
                                             LogosText {
+                                                Layout.leftMargin: Theme.spacing.tiny
                                                 textFormat: Text.PlainText
                                                 font.weight: Theme.typography.weightBold
                                                 font.pixelSize: Theme.typography.secondaryText
@@ -1888,9 +1960,11 @@ Item {
                                                        ? Theme.palette.accentOrange
                                                        : Theme.palette.textSecondary
                                             }
+                                            Item { Layout.fillWidth: true }
                                         }
                                         RowLayout {
-                                            spacing: Theme.spacing.tiny
+                                            Layout.fillWidth: true
+                                            spacing: 0
                                             LogosText {
                                                 objectName: "tokenName_" + root.tokenKey(modelData)
                                                 textFormat: Text.PlainText
@@ -1902,22 +1976,38 @@ Item {
                                             // row's symbol, and then it is the contract.
                                             LogosText {
                                                 objectName: "tokenContract_" + root.tokenKey(modelData)
+                                                Layout.leftMargin: Theme.spacing.tiny
                                                 visible: text.length > 0
                                                 textFormat: Text.PlainText
                                                 text: root.disambiguator(modelData, root.tokenDupSymbols)
                                                 color: Theme.palette.textSecondary
                                                 font.pixelSize: Theme.typography.secondaryText
                                             }
+                                            Item { Layout.fillWidth: true }
+                                        }
+                                        // Why there is no balance, in words, beside the row it is
+                                        // about: the warning icon's tooltip only repeats this, and a
+                                        // phone has no pointer to hover it with.
+                                        LogosText {
+                                            objectName: "balanceErrorText_" + root.tokenKey(modelData)
+                                            visible: !root.balancesPending && tokenRow.balanceFailure !== null
+                                            Layout.fillWidth: true
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.WordWrap
+                                            color: Theme.palette.error
+                                            font.pixelSize: Theme.typography.secondaryText
+                                            text: tokenRow.balanceFailure !== null
+                                                  ? "Balance unavailable: " + (tokenRow.balanceFailure.error
+                                                                               || "the balance read failed.")
+                                                  : ""
                                         }
                                     }
-
-                                    Item { Layout.fillWidth: true }
 
                                     LogosSpinner {
                                         objectName: "balanceSpinner_" + root.tokenKey(modelData)
                                         Layout.alignment: Qt.AlignVCenter
-                                        implicitWidth: 16
-                                        implicitHeight: 16
+                                        implicitWidth: Theme.size.iconSmall
+                                        implicitHeight: Theme.size.iconSmall
                                         visible: root.balancesPending
                                         running: visible
                                         ringColor: Theme.palette.textSecondary
@@ -1934,8 +2024,8 @@ Item {
                                         readonly property string description:
                                             root.balanceFailureDescription(modelData)
                                         Layout.alignment: Qt.AlignVCenter
-                                        Layout.preferredWidth: 18
-                                        Layout.preferredHeight: 18
+                                        Layout.preferredWidth: Theme.size.iconMedium
+                                        Layout.preferredHeight: Theme.size.iconMedium
                                         visible: !root.balancesPending && tokenRow.balanceFailure !== null
                                         source: LogosIcons.warning
                                         color: Theme.palette.error
@@ -2040,8 +2130,8 @@ Item {
                                             verticalCenter: parent.verticalCenter
                                             rightMargin: Theme.spacing.medium
                                         }
-                                        width: 16
-                                        height: 16
+                                        width: Theme.size.iconSmall
+                                        height: Theme.size.iconSmall
                                         source: LogosIcons.check
                                     }
                                 }
@@ -2230,8 +2320,8 @@ Item {
                                     HoverIcon {
                                         id: toAccountsButton
                                         objectName: "toAccountsButton"
-                                        size: 32
-                                        iconSize: 16
+                                        size: Theme.size.controlSmall
+                                        iconSize: Theme.size.iconSmall
                                         iconSource: root.iconTriangleDown
                                         // Always offered now. It used to hide itself when there was no SECOND
                                         // account, which was right while my-accounts was all it held — the
@@ -2247,7 +2337,9 @@ Item {
                                 LogosMenu {
                                     id: toAccountsMenu
                                     objectName: "toAccountsMenu"
-                                    implicitWidth: 420
+                                    // After the menu has placed itself: as a sheet it is the
+                                    // window's width, and that is left alone.
+                                    onAboutToShow: if (!sheet) width = Math.min(420, root.width - 2 * Theme.spacing.small)
 
                                     function addressAt(tab, i) {
                                         if (tab === 0) return root.recentRecipients[i]
@@ -2380,8 +2472,8 @@ Item {
                                 // The read is asynchronous now, so this line has a "reading" state of its own.
                                 LogosSpinner {
                                     objectName: "feeSourceSpinner"
-                                    implicitWidth: 14
-                                    implicitHeight: 14
+                                    implicitWidth: Theme.size.iconSmall
+                                    implicitHeight: Theme.size.iconSmall
                                     visible: root.feesPending
                                     running: visible
                                     ringColor: Theme.palette.textSecondary
@@ -2390,6 +2482,9 @@ Item {
                                 Kit.TxFeeSummary {
                                     id: feeSummary
                                     objectName: "sendFeeSummary"
+                                    // The kit's rows keep their full width as a minimum, which would
+                                    // widen the whole form past a phone; they stay the kit's to wrap.
+                                    Layout.minimumWidth: 0
                                     quote: sendForm.q.ok === true ? sendForm.q : ({})
                                     tier: tierGroup.tier
                                     nativeSymbol: root.nativeSymbol
@@ -2475,33 +2570,39 @@ Item {
                                     text: root.sendTabError
                                 }
 
-                                RowLayout {
+                                // In a row while both fit; stacked, Send last, when they don't. Not stacked
+                                // for being in a phone-wide column alone: the form is one on desktop too.
+                                LogosButtonRow {
                                     Layout.fillWidth: true
-                                    LogosButton {
-                                        objectName: "sendCancelButton"
-                                        text: "Cancel"
-                                        onClicked: { sendPage.clearForm(); root.selectTab(0) }
-                                    }
-                                    Item { Layout.fillWidth: true }
+                                    stackOnPhone: false
+                                    leftActions: [
+                                        LogosButton {
+                                            objectName: "sendCancelButton"
+                                            text: "Cancel"
+                                            onClicked: { sendPage.clearForm(); root.selectTab(0) }
+                                        }
+                                    ]
                                     // Names the network, so the last click before a signature says where it lands.
                                     // No close() here: the dialog closes on pendingRequestId, so a refusal stays
                                     // on screen with its reason instead of vanishing behind the wallet.
-                                    LogosSpinner {
-                                        objectName: "sendSubmitSpinner"
-                                        Layout.alignment: Qt.AlignVCenter
-                                        implicitWidth: 18
-                                        implicitHeight: 18
-                                        visible: root.sendSubmitting
-                                        running: visible
-                                        ringColor: Theme.palette.textSecondary
-                                    }
-                                    LogosButton {
-                                        objectName: "sendSubmitButton"
-                                        text: root.netKnown ? "Send on " + root.networkLabel() : "Send"
-                                        enabled: root.ready && !root.sendPending && !root.sendSubmitting
-                                                 && sendForm.q.ok === true && advanced.error.length === 0
-                                        onClicked: sendReview.open()
-                                    }
+                                    rightActions: [
+                                        LogosSpinner {
+                                            objectName: "sendSubmitSpinner"
+                                            Layout.alignment: Qt.AlignVCenter
+                                            implicitWidth: Theme.size.iconMedium
+                                            implicitHeight: Theme.size.iconMedium
+                                            visible: root.sendSubmitting
+                                            running: visible
+                                            ringColor: Theme.palette.textSecondary
+                                        },
+                                        LogosButton {
+                                            objectName: "sendSubmitButton"
+                                            text: root.netKnown ? "Send on " + root.networkLabel() : "Send"
+                                            enabled: root.ready && !root.sendPending && !root.sendSubmitting
+                                                     && sendForm.q.ok === true && advanced.error.length === 0
+                                            onClicked: sendReview.open()
+                                        }
+                                    ]
                                 }
                             }
                         }
@@ -2683,8 +2784,8 @@ Item {
                                     LogosSpinner {
                                         objectName: "historySpinner"
                                         Layout.alignment: Qt.AlignHCenter
-                                        implicitWidth: 24
-                                        implicitHeight: 24
+                                        implicitWidth: Theme.size.controlXSmall
+                                        implicitHeight: Theme.size.controlXSmall
                                         visible: root.dataLoading
                                         running: visible
                                         ringColor: Theme.palette.textSecondary
@@ -2761,8 +2862,8 @@ Item {
                     Layout.fillWidth: true
                     HoverIcon {
                         objectName: "detailBackButton"
-                        size: 32
-                        iconSize: 20
+                        size: Theme.size.controlSmall
+                        iconSize: Theme.size.iconMedium
                         iconSource: root.iconArrowLeft
                         onClicked: root.back()
                     }
@@ -2793,12 +2894,22 @@ Item {
 
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
+                    // Its own width, centred; no wider than the page, where the figure wraps.
+                    Layout.fillWidth: false
+                    Layout.maximumWidth: parent.width
                     spacing: Theme.spacing.small
                     LogosText {
                         objectName: "tokenDetailBalance"
                         visible: !root.balancesPending && tokenPage.balanceFailure === null
+                        Layout.fillWidth: true
+                        // Whole pixels: a layout rounds the width it gives, and a hair short wraps the line.
+                        Layout.preferredWidth: Math.ceil(implicitWidth)
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
+                        horizontalAlignment: Text.AlignHCenter
+                        // Every digit, so it wraps rather than leave the screen.
+                        wrapMode: Text.WrapAnywhere
                         textFormat: Text.PlainText
-                        font.pixelSize: 34
+                        font.pixelSize: Theme.typography.pageTitleText
                         // EXACT here, bounded in the list: a balance of 1 wei has to be readable
                         // somewhere, and this is the screen that exists to say so.
                         text: root.balanceExact(tokenPage.tok) + " " + tokenPage.symbol
@@ -2806,8 +2917,8 @@ Item {
                     LogosSpinner {
                         objectName: "tokenDetailBalanceSpinner"
                         Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: 20
-                        implicitHeight: 20
+                        implicitWidth: Theme.size.iconMedium
+                        implicitHeight: Theme.size.iconMedium
                         visible: root.balancesPending
                         running: visible
                         ringColor: Theme.palette.textSecondary
@@ -2818,8 +2929,8 @@ Item {
                         readonly property string description:
                             root.balanceFailureDescription(tokenPage.tok)
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.preferredWidth: 24
-                        Layout.preferredHeight: 24
+                        Layout.preferredWidth: Theme.size.controlXSmall
+                        Layout.preferredHeight: Theme.size.controlXSmall
                         visible: !root.balancesPending && tokenPage.balanceFailure !== null
                         source: LogosIcons.warning
                         color: Theme.palette.error
@@ -2829,6 +2940,19 @@ Item {
                         ToolTip.visible: tokenDetailBalanceErrorHover.hovered
                         ToolTip.delay: 400
                     }
+                }
+                // Why there is no balance, on the screen: a phone has no pointer to hover the
+                // icon with, and the tooltip only repeats this.
+                LogosText {
+                    objectName: "tokenDetailBalanceErrorText"
+                    visible: !root.balancesPending && tokenPage.balanceFailure !== null
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: Theme.palette.error
+                    font.pixelSize: Theme.typography.secondaryText
+                    text: root.balanceFailureDescription(tokenPage.tok)
                 }
 
                 LogosButton {
@@ -3048,25 +3172,26 @@ Item {
                         Layout.fillWidth: true
                         HoverIcon {
                             objectName: "detailBackButton"
-                            size: 32
-                            iconSize: 20
+                            size: Theme.size.controlSmall
+                            iconSize: Theme.size.iconMedium
                             iconSource: root.iconArrowLeft
                             onClicked: root.back()
                         }
                         LogosText {
                             objectName: "txDetailTitle"
+                            Layout.fillWidth: true
                             textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
                             text: root.txTitle(txPage.rec)
                             font.pixelSize: Theme.typography.panelTitleText
                             font.weight: Theme.typography.weightMedium
                         }
-                        Item { Layout.fillWidth: true }
                         // Also offered on a settled row with no fee recorded: the sweep never
                         // re-polls a settled row, so only this can backfill an older one.
                         HoverIcon {
                             objectName: "txDetailRefresh"
-                            size: 32
-                            iconSize: 18
+                            size: Theme.size.controlSmall
+                            iconSize: Theme.size.iconMedium
                             iconSource: root.iconRefresh
                             // `txTo` present means a receipt was absorbed by a build carrying the
                             // fields below; an older settled row has a fee and would never have
@@ -3081,8 +3206,8 @@ Item {
                         // the only thing left to say it is running is this.
                         LogosSpinner {
                             objectName: "txDetailRefreshSpinner"
-                            implicitWidth: 18
-                            implicitHeight: 18
+                            implicitWidth: Theme.size.iconMedium
+                            implicitHeight: Theme.size.iconMedium
                             visible: root.txStatusLoading
                             running: visible
                             ringColor: Theme.palette.textSecondary
@@ -3093,8 +3218,15 @@ Item {
                     LogosText {
                         objectName: "txDetailAmount"
                         Layout.alignment: Qt.AlignHCenter
+                        Layout.fillWidth: true
+                        // Whole pixels: a layout rounds the width it gives, and a hair short wraps the line.
+                        Layout.preferredWidth: Math.ceil(implicitWidth)
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
+                        horizontalAlignment: Text.AlignHCenter
+                        // Every digit, so it wraps rather than leave the screen.
+                        wrapMode: Text.WrapAnywhere
                         textFormat: Text.PlainText
-                        font.pixelSize: 34
+                        font.pixelSize: Theme.typography.pageTitleText
                         // Exact: the title above already carries the bounded figure.
                         text: root.txAmountExact(txPage.rec)
                     }
@@ -3164,6 +3296,8 @@ Item {
                                     color: Theme.palette.textSecondary
                                     font.pixelSize: Theme.typography.secondaryText
                                     Layout.preferredWidth: 132
+                                    Layout.maximumWidth: 132
+                                    Layout.fillWidth: true
                                 }
                                 Item { Layout.fillWidth: true }
                                 LogosBadge {
@@ -3585,8 +3719,8 @@ Item {
                                 // four things going wrong at once.
                                 LogosSpinner {
                                     objectName: "txDetailFetchSpinner"
-                                    implicitWidth: 18
-                                    implicitHeight: 18
+                                    implicitWidth: Theme.size.iconMedium
+                                    implicitHeight: Theme.size.iconMedium
                                     visible: root.txDetailsLoading
                                     running: visible
                                     ringColor: Theme.palette.textSecondary
@@ -3631,8 +3765,7 @@ Item {
         id: bookAddDialog
         objectName: "bookAddDialog"
         title: "Add address"
-        anchors.centerIn: parent
-        width: Math.min((parent ? parent.width : 600) - 40, 460)
+        preferredWidth: 460
         property bool awaiting: false
         // This sheet's own refusal, read when its save answers; never the live contactsError.
         property string error: ""
@@ -3654,7 +3787,7 @@ Item {
                             bookAddDialog.error = "The wallet did not answer. Try again."
                         })
         }
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
             spacing: Theme.spacing.small
             LogosText {
                 Layout.fillWidth: true
@@ -3692,17 +3825,21 @@ Item {
                 color: Theme.palette.textSecondary
                 text: "Type the address too."
             }
-            RowLayout {
+            LogosButtonRow {
                 Layout.fillWidth: true
-                LogosButton { objectName: "bookAddCancel"; text: "Cancel"; onClicked: bookAddDialog.close() }
-                Item { Layout.fillWidth: true }
-                LogosButton {
-                    objectName: "bookAddSave"
-                    variant: LogosButton.Variant.Primary
-                    text: "Add address"
-                    enabled: root.ready && bookNewAddress.text.trim().length > 0
-                    onClicked: bookAddDialog.submit()
-                }
+                stackOnPhone: false
+                leftActions: [
+                    LogosButton { objectName: "bookAddCancel"; text: "Cancel"; onClicked: bookAddDialog.close() }
+                ]
+                rightActions: [
+                    LogosButton {
+                        objectName: "bookAddSave"
+                        variant: LogosButton.Variant.Primary
+                        text: "Add address"
+                        enabled: root.ready && bookNewAddress.text.trim().length > 0
+                        onClicked: bookAddDialog.submit()
+                    }
+                ]
             }
         }
     }
@@ -3715,10 +3852,9 @@ Item {
         id: networkModal
         objectName: "networkModal"
         title: root.scopeLabel
-        anchors.centerIn: parent
-        width: Math.min((parent ? parent.width : 600) - 40, 460)
+        preferredWidth: 460
 
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
                 spacing: Theme.spacing.small
 
                 LogosText {
@@ -3754,20 +3890,23 @@ Item {
                 }
                 Repeater {
                     model: root.mainnetChains
-                    delegate: RowLayout {
+                    // The verification badge beside the name, under it where the two don't fit.
+                    delegate: LogosItemLayout {
                         objectName: "walletNetworkRow_" + modelData.chainId
                         required property var modelData
                         Layout.fillWidth: true
                         LogosText {
-                            Layout.fillWidth: true
                             textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
                             text: modelData.name + " · " + modelData.chainId
                         }
-                        LogosBadge {
-                            objectName: "walletNetworkVerification_" + modelData.chainId
-                            text: root.verificationText(modelData)
-                            color: root.verificationColor(modelData)
-                        }
+                        meta: [
+                            LogosBadge {
+                                objectName: "walletNetworkVerification_" + modelData.chainId
+                                text: root.verificationText(modelData)
+                                color: root.verificationColor(modelData)
+                            }
+                        ]
                     }
                 }
 
@@ -3778,20 +3917,23 @@ Item {
                 }
                 Repeater {
                     model: root.testnetChains
-                    delegate: RowLayout {
+                    // The verification badge beside the name, under it where the two don't fit.
+                    delegate: LogosItemLayout {
                         objectName: "walletNetworkRow_" + modelData.chainId
                         required property var modelData
                         Layout.fillWidth: true
                         LogosText {
-                            Layout.fillWidth: true
                             textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
                             text: modelData.name + " · " + modelData.chainId
                         }
-                        LogosBadge {
-                            objectName: "walletNetworkVerification_" + modelData.chainId
-                            text: root.verificationText(modelData)
-                            color: root.verificationColor(modelData)
-                        }
+                        meta: [
+                            LogosBadge {
+                                objectName: "walletNetworkVerification_" + modelData.chainId
+                                text: root.verificationText(modelData)
+                                color: root.verificationColor(modelData)
+                            }
+                        ]
                     }
                 }
                 LogosText {
@@ -3930,7 +4072,9 @@ Item {
                         contentItem: ColumnLayout {
                             spacing: 2
 
-                            RowLayout {
+                            // The buttons beside the name, in a line under it on a phone, so the
+                            // name keeps the width it is checked by.
+                            LogosItemLayout {
                                 Layout.fillWidth: true
                                 spacing: Theme.spacing.tiny
 
@@ -3939,7 +4083,9 @@ Item {
                                     Layout.fillWidth: true
                                     visible: !bookRow.editing
                                     textFormat: Text.PlainText
-                                    elide: Text.ElideRight
+                                    // Wrapped: beside three buttons on a phone, an elided name is a
+                                    // few letters, and it is what a recipient is checked against.
+                                    wrapMode: Text.Wrap
                                     text: bookRow.contact.name.length > 0
                                           ? bookRow.contact.name : "Unnamed"
                                     // Dimmed when it is the placeholder rather than a name, so
@@ -3956,66 +4102,68 @@ Item {
                                     placeholderText: "Name"
                                 }
 
-                                HoverIcon {
-                                    objectName: "bookEdit_" + index
-                                    visible: !bookRow.editing
-                                    size: 32
-                                    iconSize: 16
-                                    iconSource: Qt.resolvedUrl("assets/edit.svg")
-                                    ToolTip.text: "Rename"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onClicked: bookRow.beginEdit()
-                                }
-                                HoverIcon {
-                                    objectName: "bookConfirm_" + index
-                                    visible: bookRow.editing
-                                    size: 32
-                                    iconSize: 16
-                                    iconSource: LogosIcons.check
-                                    ToolTip.text: "Confirm"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onClicked: bookRow.confirmEdit()
-                                }
-                                HoverIcon {
-                                    objectName: "bookCancel_" + index
-                                    visible: bookRow.editing
-                                    size: 32
-                                    iconSize: 16
-                                    iconSource: LogosIcons.close
-                                    ToolTip.text: "Cancel"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    onClicked: bookRow.cancelEdit()
-                                }
+                                meta: [
+                                    HoverIcon {
+                                        objectName: "bookEdit_" + index
+                                        visible: !bookRow.editing
+                                        size: Theme.size.controlSmall
+                                        iconSize: Theme.size.iconSmall
+                                        iconSource: Qt.resolvedUrl("assets/edit.svg")
+                                        ToolTip.text: "Rename"
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 400
+                                        onClicked: bookRow.beginEdit()
+                                    },
+                                    HoverIcon {
+                                        objectName: "bookConfirm_" + index
+                                        visible: bookRow.editing
+                                        size: Theme.size.controlSmall
+                                        iconSize: Theme.size.iconSmall
+                                        iconSource: LogosIcons.check
+                                        ToolTip.text: "Confirm"
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 400
+                                        onClicked: bookRow.confirmEdit()
+                                    },
+                                    HoverIcon {
+                                        objectName: "bookCancel_" + index
+                                        visible: bookRow.editing
+                                        size: Theme.size.controlSmall
+                                        iconSize: Theme.size.iconSmall
+                                        iconSource: LogosIcons.close
+                                        ToolTip.text: "Cancel"
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 400
+                                        onClicked: bookRow.cancelEdit()
+                                    },
 
-                                // Copying and forgetting are about the ADDRESS, which editing a
-                                // name does not touch — but they leave while a rename is open
-                                // so the row offers one decision at a time.
-                                LogosCopyButton {
-                                    // Named like the two buttons beside it in the address book row, which had one
-                                    // each while this had none — the only unlabelled control in the group.
-                                    ToolTip.text: "Copy"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    objectName: "bookCopy_" + index
-                                    visible: !bookRow.editing
-                                    value: bookRow.contact.address
-                                    onCopied: function (v) { root.lastCopiedValue = v }
-                                }
-                                HoverIcon {
-                                    objectName: "bookForget_" + index
-                                    visible: !bookRow.editing
-                                    size: 32
-                                    iconSize: 16
-                                    iconSource: root.iconTrash
-                                    ToolTip.text: "Forget"
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: 400
-                                    // An action on the page: its answer shows on the page's line.
-                                    onClicked: { root.contactsErrorSeen = ""; root.backend.forgetContact(bookRow.contact.address) }
-                                }
+                                    // Copying and forgetting are about the ADDRESS, which editing a
+                                    // name does not touch — but they leave while a rename is open
+                                    // so the row offers one decision at a time.
+                                    LogosCopyButton {
+                                        // Named like the two buttons beside it in the address book row, which had one
+                                        // each while this had none — the only unlabelled control in the group.
+                                        ToolTip.text: "Copy"
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 400
+                                        objectName: "bookCopy_" + index
+                                        visible: !bookRow.editing
+                                        value: bookRow.contact.address
+                                        onCopied: function (v) { root.lastCopiedValue = v }
+                                    },
+                                    HoverIcon {
+                                        objectName: "bookForget_" + index
+                                        visible: !bookRow.editing
+                                        size: Theme.size.controlSmall
+                                        iconSize: Theme.size.iconSmall
+                                        iconSource: root.iconTrash
+                                        ToolTip.text: "Forget"
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 400
+                                        // An action on the page: its answer shows on the page's line.
+                                        onClicked: { root.contactsErrorSeen = ""; root.backend.forgetContact(bookRow.contact.address) }
+                                    }
+                                ]
                             }
 
                             // Enter confirms and Escape abandons, because a field with two
@@ -4164,11 +4312,12 @@ Item {
     LogosDialog {
         objectName: "pendingDialog"
         title: "Waiting for approval"
-        anchors.centerIn: parent
         visible: root.sendPending
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
+            spacing: Theme.spacing.small
             LogosText {
                 objectName: "pendingLabel"
+                Layout.fillWidth: true
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 // Behind the Signer while they decide when Basecamp brought it up; and the
@@ -4196,11 +4345,12 @@ Item {
         // `stuck` is a broadcast that never answered: it may be on chain, so never "Not sent".
         title: root.sendOutcome.status === "broadcast" ? "Sent"
              : root.sendOutcome.status === "stuck" ? "Not confirmed" : "Not sent"
-        anchors.centerIn: parent
         visible: root.showOutcome
-        contentItem: ColumnLayout {
+        body: ColumnLayout {
+            spacing: Theme.spacing.small
             LogosText {
                 objectName: "sendOutcomeLabel"
+                Layout.fillWidth: true
                 Layout.maximumWidth: 420
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
@@ -4238,31 +4388,33 @@ Item {
                 }
             }
 
-            RowLayout {
+            LogosButtonRow {
                 Layout.fillWidth: true
-                spacing: Theme.spacing.small
-
-                LogosButton {
-                    objectName: "sendOutcomeDismiss"
-                    text: "Done"
-                    onClicked: root.dismissOutcome()
-                }
-                Item { Layout.fillWidth: true }
+                stackOnPhone: false
+                leftActions: [
+                    LogosButton {
+                        objectName: "sendOutcomeDismiss"
+                        text: "Done"
+                        onClicked: root.dismissOutcome()
+                    }
+                ]
                 // Only once the row is actually in history. `openTxDetail` refuses a hash it
                 // cannot find and refuses it SILENTLY, so an always-enabled button would
                 // close the receipt and go nowhere — and this is the one moment the row is
                 // still arriving, because the send settled a beat ago.
-                LogosButton {
-                    objectName: "sendOutcomeViewTx"
-                    visible: root.outcomeHash.length > 0
-                    enabled: root.txByHash(root.outcomeHash) !== null
-                    text: "View transaction"
-                    onClicked: {
-                        var h = root.outcomeHash
-                        root.dismissOutcome()
-                        root.openTxDetail(h)
+                rightActions: [
+                    LogosButton {
+                        objectName: "sendOutcomeViewTx"
+                        visible: root.outcomeHash.length > 0
+                        enabled: root.txByHash(root.outcomeHash) !== null
+                        text: "View transaction"
+                        onClicked: {
+                            var h = root.outcomeHash
+                            root.dismissOutcome()
+                            root.openTxDetail(h)
+                        }
                     }
-                }
+                ]
             }
         }
     }
