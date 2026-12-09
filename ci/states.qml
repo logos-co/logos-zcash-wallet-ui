@@ -26,6 +26,7 @@ Item {
         property string syncJson: ""
         property string networksJson: JSON.stringify({ networks: ["mainnet", "testnet", "regtest"], active: "mainnet" })
         property string walletsJson: "[]"
+        property bool walletsKnown: true
         property string balancesJson: ""
         property string receiveJson: ""
         property string shieldedQrJson: ""
@@ -689,6 +690,21 @@ Item {
             v.closeSheets()
             scene.height = 900
         },
+        // ---- logos-basecamp#558: a list read refused at startup is unread, not empty ----
+        function (v) {
+            fake.statusJson = "{}"
+            fake.walletsJson = "[]"
+            fake.walletsKnown = false
+            fake.lastError = "wallets: the wallet backend did not answer"
+        },
+        function (v) {},
+        function (v) {
+            expect("an unread wallet list doesn't say there are none", shown("walletsEmpty"), false)
+            fake.walletsKnown = true
+            fake.lastError = ""
+        },
+        function (v) {},
+        function (v) { expect("...and once read and empty, it does", shown("walletsEmpty"), true) },
         // ---- a phone's width: what the view gets in a 390 px window beside Basecamp's sidebar ----
         function (v) {
             fake.statusJson = "{}"
