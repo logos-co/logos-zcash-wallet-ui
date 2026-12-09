@@ -1,5 +1,6 @@
 #include "zcash_wallet_ui_backend.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QDateTime>
@@ -188,9 +189,20 @@ void ZcashWalletUiBackend::say(const QString &line) {
     setLastError(cur + QLatin1Char('\n') + line);
 }
 
+// A read that succeeds again takes its earlier failure off the error line.
+void ZcashWalletUiBackend::unsay(const QString &context) {
+    if (context.isEmpty() || lastError().isEmpty()) return;
+    const QString prefix = context + QStringLiteral(": ");
+    QStringList lines = lastError().split(QLatin1Char('\n'));
+    lines.erase(std::remove_if(lines.begin(), lines.end(),
+                               [&prefix](const QString &l) { return l.startsWith(prefix); }),
+                lines.end());
+    setLastError(lines.join(QLatin1Char('\n')));
+}
+
 bool ZcashWalletUiBackend::ok(const QString &reply, const QString &context) {
     const QJsonObject o = parse(reply);
-    if (o.value("ok").toBool()) return true;
+    if (o.value("ok").toBool()) { unsay(context); return true; }
     QString e = o.value("error").toString();
     if (e.isEmpty()) e = QStringLiteral("the wallet backend did not answer");
     say(context.isEmpty() ? e : QStringLiteral("%1: %2").arg(context, e));
@@ -219,6 +231,9 @@ void ZcashWalletUiBackend::onContextReady() {
         if (!m_healthReadAge.isValid() || m_healthReadAge.elapsed() >= kHealthPollMs) loadServerHealth(true);
         // A first read lost to a backend not up yet would skip the first-run choice.
         if (torUseJson().isEmpty() && !m_torUseUnknown) loadTorUse(true);
+        // Same for the wallet list, networks and servers (logos-basecamp#558): read until they answer.
+        if (!walletsKnown() || !m_networksKnown) loadRegistry(true);
+        if (serversJson().isEmpty()) loadServers(true);
         if (migrationLive() && (!m_migrationReadAge.isValid() || m_migrationReadAge.elapsed() >= kMigrationPollMs))
             loadMigration();
         syncHistoryToHeight();
@@ -358,15 +373,22 @@ void ZcashWalletUiBackend::clearWalletReads() {
     dropPlan();
 }
 
-void ZcashWalletUiBackend::loadRegistry() {
+void ZcashWalletUiBackend::loadRegistry(bool periodic) {
     auto &b = modules().zcash_wallet_backend;
     ReadTicket t;
-    if (!beginRead(RegistryRead, false, t)) return;
+    if (!beginRead(RegistryRead, periodic, t)) return;
     const QString n = b.list_networks();
     const QString w = m_unloading ? QString() : b.list_wallets();
     if (!endRead(t) || m_unloading) return;
-    if (ok(n, "networks")) setNetworksJson(stripOk(n));
-    setWalletsJson(ok(w, "wallets") ? compact(parse(w).value("wallets")) : QStringLiteral("[]"));
+    if (ok(n, "networks")) {
+        setNetworksJson(stripOk(n));
+        m_networksKnown = true;
+    }
+    // A failed read keeps the list on screen: it is unread, not empty.
+    if (ok(w, "wallets")) {
+        setWalletsJson(compact(parse(w).value("wallets")));
+        setWalletsKnown(true);
+    }
 }
 
 void ZcashWalletUiBackend::loadSync(bool periodic) {
@@ -387,6 +409,7 @@ void ZcashWalletUiBackend::loadBalances(bool periodic) {
     if (!endRead(t)) return;
     QJsonObject o = parse(r);
     if (!o.value("ok").toBool()) { setBalancesJson({}); ok(r, "balances"); return; }
+    unsay(QStringLiteral("balances"));
     o.remove("ok");
     setBalancesJson(compact(o.value("ready").toBool() ? withZec(o) : o));
 }
@@ -417,9 +440,9 @@ void ZcashWalletUiBackend::loadReceive(bool periodic) {
     }
 }
 
-void ZcashWalletUiBackend::loadServers() {
+void ZcashWalletUiBackend::loadServers(bool periodic) {
     ReadTicket t;
-    if (!beginRead(ServersRead, false, t)) return;
+    if (!beginRead(ServersRead, periodic, t)) return;
     const QString r = modules().zcash_wallet_backend.servers();
     if (!endRead(t)) return;
     setServersJson(ok(r, "servers") ? stripOk(r) : QString());

@@ -1834,7 +1834,8 @@ Item {
                     width: Math.min(implicitWidth, parent.width)
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter
-                    visible: root.walletsOnNetwork.length === 0
+                    // Only once the list has been read: a refused read is unread, not empty.
+                    visible: root.ready && root.backend.walletsKnown && root.walletsOnNetwork.length === 0
                     color: Theme.palette.textSecondary
                     text: "No wallets on " + (root.activeNetwork || "this network") + " yet"
                 }

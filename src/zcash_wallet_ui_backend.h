@@ -92,6 +92,7 @@ protected:
 private:
     void say(const QString &line);
     bool ok(const QString &reply, const QString &context);
+    void unsay(const QString &context);
     bool walletOpen() const;
     QString editServers(const std::function<QString(QJsonArray &)> &edit);
     QString settingsChange(const QString &reply);
@@ -100,11 +101,11 @@ private:
     // `periodic`: a poll's or an event's read, which waits for one of its kind already out.
     void loadTorUse(bool periodic = false);
     void loadStatus(bool periodic = false);
-    void loadRegistry();
+    void loadRegistry(bool periodic = false);
     void loadSync(bool periodic = false);
     void loadBalances(bool periodic = false);
     void loadReceive(bool periodic = false);
-    void loadServers();
+    void loadServers(bool periodic = false);
     void loadServerHealth(bool periodic = false);
     void clearWalletReads();
     // `quiet`: a re-read nobody asked for, periodic too.
@@ -205,6 +206,7 @@ private:
     QElapsedTimer m_localNodeReadAge;
     // The backend answered tor_use with unknown_method: it predates the setting.
     bool m_torUseUnknown = false;
+    bool m_networksKnown = false;
     // The zcash.wallet.unlock deliveries: the one on screen (unlockWallet, unlockRequest), and
     // those waiting on an open. m_unlockExpiry drops the one on screen at intents_module's deadline.
     UnlockBook m_unlocks;

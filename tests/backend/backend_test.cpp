@@ -695,6 +695,54 @@ private slots:
         QTest::qWait(200);
         QCOMPARE(b->unlockRequest(), QStringLiteral("d41"));
     }
+
+    // ---- a read refused at startup is unread, not empty, and is read again ----
+
+    // logos-basecamp#558: the first reads can be refused while the backend loads. The app said
+    // "No wallets on this network yet" and kept every "did not answer" line until Refresh.
+    void aRefusedStartupReadIsReadAgainNotShownEmpty() {
+        int registryCalls = 0;
+        wallet().answers["list_networks"] = [&registryCalls](const QVariantList &) {
+            return ++registryCalls <= 1 ? QString()
+                                        : QStringLiteral("{\"ok\":true,\"networks\":[\"testnet\"],\"active\":\"testnet\"}");
+        };
+        int walletsCalls = 0;
+        wallet().answers["list_wallets"] = [&walletsCalls](const QVariantList &) {
+            return ++walletsCalls <= 1 ? QString()
+                                       : QStringLiteral("{\"ok\":true,\"wallets\":[{\"name\":\"w\",\"network\":\"testnet\"}]}");
+        };
+        int serversCalls = 0;
+        wallet().answers["servers"] = [&serversCalls](const QVariantList &) {
+            return ++serversCalls <= 1 ? QString() : QStringLiteral("{\"ok\":true,\"servers\":[]}");
+        };
+        int statusCalls = 0;
+        wallet().answers["wallet_status"] = [&statusCalls](const QVariantList &) {
+            return ++statusCalls <= 1 ? QString() : QStringLiteral("{\"ok\":true,\"open\":false}");
+        };
+        start();
+        QVERIFY(!b->walletsKnown());
+        QVERIFY(b->lastError().contains("wallets: "));
+        QVERIFY(b->lastError().contains("status: "));
+        QVERIFY(b->lastError().contains("servers: "));
+        QTRY_VERIFY_WITH_TIMEOUT(b->walletsKnown(), 5000);
+        QVERIFY(!b->serversJson().isEmpty());
+        QVERIFY(b->walletsJson().contains("\"w\""));
+        QCOMPARE(parse(b->networksJson()).value("active").toString(), QStringLiteral("testnet"));
+        QVERIFY2(!b->lastError().contains("wallets: ") && !b->lastError().contains("networks: ")
+                     && !b->lastError().contains("status: ") && !b->lastError().contains("servers: "),
+                 qPrintable(b->lastError()));
+    }
+
+    // Once read, the list stays: a later refused read keeps it on screen.
+    void aWalletListReadOnceSurvivesARefusedRead() {
+        wallet().answer("list_wallets", "{\"ok\":true,\"wallets\":[{\"name\":\"w\",\"network\":\"testnet\"}]}");
+        start();
+        QVERIFY(b->walletsKnown());
+        wallet().answer("list_wallets", QString());
+        b->refresh();
+        QVERIFY(b->walletsKnown());
+        QVERIFY(b->walletsJson().contains("\"w\""));
+    }
 };
 
 QTEST_GUILESS_MAIN(BackendTest)

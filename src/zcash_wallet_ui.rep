@@ -23,6 +23,9 @@ class ZcashWalletUi
     PROP(QString networksJson="{}" READONLY)
     // [{ name, network, birthdayHeight, createdAt }] on the active network.
     PROP(QString walletsJson="[]" READONLY)
+    // Whether walletsJson has been read at least once. Until then an empty list means unread,
+    // not "no wallets": a read refused at startup (logos-basecamp#558) must not say empty.
+    PROP(bool walletsKnown=false READONLY)
     // balances() in zatoshis, plus ...Zec display strings and spendPool: the shielded balance
     // Send spends (Ironwood + Sapling), with what is pending.
     PROP(QString balancesJson="" READONLY)
