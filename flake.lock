@@ -2349,11 +2349,11 @@
         "zcash_wallet_core_module": "zcash_wallet_core_module"
       },
       "locked": {
-        "lastModified": 1796636879,
-        "narHash": "sha256-HNlxrUzOat64J0WzuTtmTAVFuKueYE2ayEhYjjwyubU=",
+        "lastModified": 1796847788,
+        "narHash": "sha256-gDD9nfatWtFIs+aT30Tg6GbTfqlpSx5U7m+WLUkeCds=",
         "owner": "logos-co",
         "repo": "logos-zcash-wallet-backend",
-        "rev": "7f09918a7180d4ab4e0112da1bf4fe732db7194a",
+        "rev": "8656e94bd42beed2f84ad8e8edd5ff339cee22cb",
         "type": "github"
       },
       "original": {

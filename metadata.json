@@ -1,7 +1,7 @@
 {
   "name": "zcash_wallet_ui",
   "display_name": "Zcash Wallet",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "ui_qml",
   "interface": "universal",
   "category": "wallet",
@@ -12,7 +12,7 @@
   "icon": "src/icons/zcash_wallet.png",
   "view": "qml/ZcashWalletView.qml",
   "dependencies": [
-    { "name": "zcash_wallet_backend", "version": "~0.2.0" }
+    { "name": "zcash_wallet_backend", "version": "~0.2.1" }
   ],
   "interface_dependencies": [
     { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
