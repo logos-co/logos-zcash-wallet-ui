@@ -776,7 +776,7 @@ sections:
               find_by: "objectName"
               find_value: "sendRecipientField"
               value: "tmVNYZhAQMp61GkauCYV5R4eVKpxzzMZBJF"
-            - name: "0.000001 ZEC is 100 zatoshis, less than the 5,000 it costs to spend them"
+            - name: "0.000001 ZEC is 100 zatoshis, less than the 1,000 it costs to spend them"
               action: set_text
               find_by: "objectName"
               find_value: "sendAmountField"
@@ -850,7 +850,7 @@ sections:
               # By its text: a block mined to the wallet meanwhile can be the newest row.
               action: expect_property
               find_by: "text"
-              find_value: "0.000001 ZEC to yourself · fee 0.00015 ZEC"
+              find_value: "0.000001 ZEC to yourself · fee 0.00003 ZEC"
               property: "objectName"
               value: "historyIntent"
               timeout: 60000

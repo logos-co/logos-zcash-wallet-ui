@@ -208,9 +208,9 @@ Item {
         fake.syncJson = JSON.stringify({ state: "syncing", tip: 3100000, birthday: 2726400, fullyScanned: 3050000, blocksLeft: 50000, etaSecs: 1800 })
         fake.balancesJson = JSON.stringify({ ready: true, chainTip: 3100000, shieldingThreshold: 100000,
             spendPool: { spendable: 1234560000, total: 1244560000, pending: 10000000, spendableZec: "12.3456", totalZec: "12.4456", pendingZec: "0.1" },
-            pools: { transparent: { spendable: 250003000, total: 250003000, uneconomic: 3000, totalZec: "2.50003", spendableZec: "2.50003", pendingZec: "0", uneconomicZec: "0.00003" } },
+            pools: { transparent: { spendable: 250001000, total: 250001000, uneconomic: 1000, totalZec: "2.50001", spendableZec: "2.50001", pendingZec: "0", uneconomicZec: "0.00001" } },
             transparentAddresses: [ { address: t, spendable: 250000000, total: 250000000, totalZec: "2.5", uneconomic: 0 },
-                                    { address: t.replace("Rv4", "Kz5"), spendable: 3000, total: 3000, totalZec: "0.00003", uneconomic: 3000, uneconomicZec: "0.00003" } ],
+                                    { address: t.replace("Rv4", "Kz5"), spendable: 1000, total: 1000, totalZec: "0.00001", uneconomic: 1000, uneconomicZec: "0.00001" } ],
             orchardToMigrate: { spendable: 500000000, total: 500000000, spendableZec: "5", totalZec: "5" } })
         fake.migrationJson = JSON.stringify({ status: "complete", id: "run0", migratable: 500000000, migrated: 500000000, migratedZec: "5", transactions: 12 })
         fake.receiveJson = JSON.stringify({ unified: u, transparent: t })
