@@ -769,6 +769,34 @@ Item {
         function (v) {},
         function (v) { ["reviewSheet", "migrationReviewSheet"].forEach(function (n) { scene.dialogCheck(n, true) })
                        fake.sendRequestId = ""; fake.sendStatusJson = "{}"; fake.migrationPlanJson = "" },
+        // ---- a run that would still be broadcasting when a network upgrade activates ----
+        function (v) {
+            fake.migrationPlanJson = JSON.stringify({ migratingZec: "5", feeTotalZec: "0.0012", amountsMadePublicZec: ["1"],
+                transfers: 1, preparationTransactions: 0, firstBroadcast: 1764800000, lastBroadcast: 1764800000, expiresAt: 1764900000,
+                schedule: [{ broadcastHeight: 3684900, expiryHeight: 3684990 }], digest: "d3",
+                crossesNu7: false, nu7Height: null, crossesUpgrade: "Nu8", upgradeHeight: 3685000 })
+        },
+        function (v) {
+            expect("a run crossing NU8 names it and can't be approved",
+                   [shown("migrationUpgradeNotice"), prop("migrationUpgradeNotice", "title"), prop("approveMigrationButton", "enabled")],
+                   [true, "NU8 activates during this run", false])
+            // An older wallet core says only crossesNu7.
+            fake.migrationPlanJson = JSON.stringify({ migratingZec: "5", feeTotalZec: "0.0012", amountsMadePublicZec: ["1"],
+                transfers: 1, preparationTransactions: 0, firstBroadcast: 1764800000, lastBroadcast: 1764800000, expiresAt: 1764900000,
+                schedule: [{ broadcastHeight: 3050100, expiryHeight: 3050200 }], digest: "d4", crossesNu7: true, nu7Height: 3050150 })
+        },
+        function (v) {
+            expect("...and an older core's crossesNu7 still shows NU7",
+                   [shown("migrationUpgradeNotice"), prop("migrationUpgradeNotice", "title"), prop("approveMigrationButton", "enabled")],
+                   [true, "NU7 activates during this run", false])
+            fake.migrationPlanJson = JSON.stringify({ migratingZec: "5", feeTotalZec: "0.0012", amountsMadePublicZec: ["1"],
+                transfers: 1, preparationTransactions: 0, firstBroadcast: 1764800000, lastBroadcast: 1764800000, expiresAt: 1764900000,
+                schedule: [{ broadcastHeight: 3050100, expiryHeight: 3050200 }], digest: "d5", crossesNu7: false, crossesUpgrade: null })
+        },
+        function (v) {
+            expect("...and a run that crosses none has no notice and can be approved",
+                   [shown("migrationUpgradeNotice"), prop("approveMigrationButton", "enabled")], [false, true])
+        },
         // ---- the migration review while its approval signs ----
         function (v) {
             fake.migrationPlanJson = JSON.stringify({ migratingZec: "5", feeTotalZec: "0.0012", amountsMadePublicZec: ["1"],

@@ -354,6 +354,12 @@ Item {
     // The approval dialog serves sends and migrations alike.
     property string approveMode: "send"
     property bool migrationGroupOpen: false
+    // The upgrade a plan would still be broadcasting at ("NU8"), or "". An older wallet core only says crossesNu7.
+    function planUpgrade(p) {
+        if (!p) return ""
+        if (p.crossesUpgrade) return String(p.crossesUpgrade).toUpperCase()
+        return p.crossesNu7 === true ? "NU7" : ""
+    }
     onPlanChanged: {
         if (root.plan) migrationReview.open()
         else if (root.migrationError === "") migrationReview.close()
@@ -3004,7 +3010,7 @@ Item {
             variant: LogosButton.Variant.Primary
             enabled: root.ready && approvePw.text !== ""
                      && (root.approveMode === "migration"
-                         ? (!!root.plan && root.plan.crossesNu7 !== true && root.migrationJob === "")
+                         ? (!!root.plan && root.planUpgrade(root.plan) === "" && root.migrationJob === "")
                          : (root.send.state === "previewed" && root.ttl > 0))
             onClicked: {
                 if (root.approveMode === "migration") backend.approveMigration(approvePw.text)
@@ -3079,13 +3085,15 @@ Item {
                                 text: root.plan ? root.shortId(root.plan.digest) + " · valid for about an hour" : "" }
                 }
                 LogosNotice {
-                    objectName: "migrationNu7Notice"
+                    objectName: "migrationUpgradeNotice"
+                    readonly property string upgrade: root.planUpgrade(root.plan)
                     Layout.fillWidth: true
                     severity: LogosNotice.Error
-                    shown: !!root.plan && root.plan.crossesNu7 === true
-                    title: "NU7 activates during this run"
-                    message: "It would still be broadcasting at block " + root.fmtHeight(root.plan ? root.plan.nu7Height : null)
-                             + ", when NU7 activates, and transactions signed now would not be valid after it. "
+                    shown: upgrade !== ""
+                    title: upgrade + " activates during this run"
+                    message: "It would still be broadcasting at block "
+                             + root.fmtHeight(!root.plan ? null : (root.plan.upgradeHeight ?? root.plan.nu7Height))
+                             + ", when " + upgrade + " activates, and transactions signed now would not be valid after it. "
                              + "Start the migration after the upgrade."
                 }
                 LogosText {
@@ -3133,7 +3141,7 @@ Item {
             LogosButton { objectName: "approveMigrationButton"; text: root.migrationJob === "approve" ? "Signing…" : "Approve…"
                           variant: LogosButton.Variant.Primary
                           visible: !!root.plan
-                          enabled: root.ready && root.migrationJob === "" && !!root.plan && root.plan.crossesNu7 !== true
+                          enabled: root.ready && root.migrationJob === "" && !!root.plan && root.planUpgrade(root.plan) === ""
                           onClicked: { root.approveMode = "migration"; approveSheet.open() } }
         ]
     }
