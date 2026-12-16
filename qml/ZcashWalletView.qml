@@ -837,10 +837,10 @@ Item {
         var s = (t.totalZec || "0") + " ZEC"
         if (root.zatOf(t.total) > root.zatOf(t.spendable)) s += " (" + t.pendingZec + " ZEC pending)"
         s += ". Payments to your transparent addresses are public. Shield each one to spend it privately."
-        // zcash_client_sqlite leaves out any transparent coin worth no more than ZIP 317's 5,000-zatoshi marginal fee.
+        // zcash_client_sqlite leaves out any transparent coin worth no more than ZIP 317's marginal fee, 1,000 zatoshis since ZIP 2009.
         if (root.zatOf(t.uneconomic) > 0)
             s += " Another " + t.uneconomicZec + " ZEC is in coins too small to spend: each is worth no more than "
-                 + "the 0.00005 ZEC fee it costs to spend one."
+                 + "the 0.00001 ZEC fee it costs to spend one."
         return s
     }
 
@@ -2903,7 +2903,7 @@ Item {
                     severity: LogosNotice.Warning
                     title: "Too small to spend"
                     shown: !!root.preview && (root.preview.recipients || []).some(function (r) { return r.uneconomic === true })
-                    message: "A transparent payment of 0.00005 ZEC or less costs more in fees to spend than it is worth, so "
+                    message: "A transparent payment of 0.00001 ZEC or less costs more in fees to spend than it is worth, so "
                              + "wallets, this one included, leave it out of their balance. Its recipient cannot use it."
                 }
                 LogosNotice {
