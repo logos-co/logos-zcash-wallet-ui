@@ -70,6 +70,7 @@ Item {
         function onIntentAsked(intent, outcome) {
             if (intent === "tor.manage") root.torNote = root.askedNote(outcome, "Tor")
             else if (intent === "zcash.node.configure") root.localNodeNote = root.askedNote(outcome, "Zcash Zebra Node")
+            else if (intent === "zcash.zakura.configure") root.localNodeNote = root.askedNote(outcome, "Zakura")
         }
     }
     function showUnlock(wallet, request) {
@@ -151,6 +152,12 @@ Item {
         return root.activeNetwork !== "" && l.network === root.activeNetwork ? l : ({})
     }
     readonly property var localStatus: localNode.status || null
+    readonly property string configuredLocalNodeModule: serversInfo.localNodeModule || ""
+    readonly property string activeLocalNodeModule: configuredLocalNodeModule || localNode.module || "zebrad_module"
+    readonly property bool zakuraActive: activeLocalNodeModule === "zakurad_module"
+    readonly property string activeLocalNodeName: zakuraActive ? "Zcash Zakura Node" : "Zcash Zebra Node"
+    readonly property bool localPruned: !!localStatus && (localStatus.pruned === true || localStatus.storageMode === "pruned")
+    readonly property var localNodes: Array.isArray(localNode.nodes) ? localNode.nodes : []
     // As the node module decides: with no enabled server taking broadcasts, the node sends them.
     readonly property bool broadcastServer: serverList.some(function (s) {
         return s.enabled === true && (!Array.isArray(s.classes) || s.classes.indexOf("broadcast") >= 0)
@@ -683,23 +690,24 @@ Item {
     function gauge(v) { return v === undefined || v === null || v < 0 ? "—" : root.fmtHeight(v) }
     // Regtest's tip estimate runs millions of blocks ahead (its blocks carry 2011 timestamps), so it is left out.
     function localNodeLine() {
-        var l = root.localNode
+        const l = root.localNode
         if (l.network === undefined) return "Checking your node…"
         if (!l.status) return "Not installed"
         if (l.available !== true) return "Not running for this network"
-        return "Running · height " + root.gauge(l.status.height)
+        return (root.zakuraActive ? "Zakura · " : "Zebra · ") + "Running · height " + root.gauge(l.status.height)
                + (root.activeNetwork === "regtest" ? "" : " of " + root.gauge(l.status.estimatedHeight))
                + " · " + root.gauge(l.status.peers) + (l.status.peers === 1 ? " peer" : " peers")
     }
     function localNodeDetail() {
-        var l = root.localNode, s = l.status
+        const l = root.localNode
+        const s = l.status
         if (l.network === undefined) return ""
-        if (!s) return (l.error ? l.error + ". " : "") + "The Zcash Zebra Node app installs and runs it."
-        var st = s.state || "unknown"
+        if (!s) return (l.error ? l.error + ". " : "") + "The " + root.activeLocalNodeName + " app installs and runs it."
+        const st = s.state || "unknown"
         if (l.available !== true) {
             if (st === "running") return "It is running " + (s.network || "another network") + "; this wallet is on " + root.activeNetwork + "."
             if (st === "failed") return "It failed" + (s.lastError ? ": " + s.lastError : ".")
-            return "It is " + st + ". Start it for " + root.activeNetwork + " in the Zcash Zebra Node app."
+            return "It is " + st + ". Start it for " + root.activeNetwork + " in the " + root.activeLocalNodeName + " app."
         }
         return root.activeNetwork !== "regtest" && Number(s.estimatedHeight) - Number(s.height) > 10
                ? "Still syncing: the wallet sees the chain only as far as your node has it." : ""
@@ -818,15 +826,28 @@ Item {
                     function (e) { root.localNodeNote = e || "" },
                     function () { root.localNodeNote = "The wallet backend did not answer." })
     }
+    function setPrunedFallback(on) {
+        root.localNodeNote = ""
+        logos.watch(backend.setPrunedFallback(on),
+                    function (e) { root.localNodeNote = e || "" },
+                    function () { root.localNodeNote = "The wallet backend did not answer." })
+    }
+    function setLocalNodeModule(mod) {
+        root.localNodeNote = ""
+        logos.watch(backend.setLocalNodeModule(mod),
+                    function (e) { root.localNodeNote = e || "" },
+                    function () { root.localNodeNote = "The wallet backend did not answer." })
+    }
     // The built-in Tor has its own app; the backend asks it through intents_module.
     function manageTor() {
         root.torNote = ""
         backend.askTorManage()
     }
-    // The node has its own app; the backend asks it through intents_module.
+    // The node has its own app (Zebra or Zakura); the backend asks it through intents_module.
     function manageLocalNode() {
         root.localNodeNote = ""
-        backend.askNodeConfigure(root.activeNetwork)
+        if (root.zakuraActive) backend.askZakuraConfigure(root.activeNetwork)
+        else backend.askNodeConfigure(root.activeNetwork)
     }
     function askedNote(outcome, app) {
         if (outcome === "ok" || outcome === "cancelled") return ""
@@ -1103,14 +1124,14 @@ Item {
                           + ". Until then the wallet keeps using public sources."
                 }
 
-                // In Logos: the Zebra node this computer runs, read over Logos IPC.
+                // In Logos: the local node (Zebra or Zakura) this computer runs, read over Logos IPC.
                 Choice {
                     Layout.fillWidth: true
                     name: "ownNodeInLogos"
                     label: "In Logos"
-                    info: "The Zcash Zebra Node app on this computer."
+                    info: "A Zcash node (Zebra or Zakura) running on this computer."
                     selected: root.inLogosChosen || root.inLogosPreselected
-                    // Only while Zebra runs this network, or to keep it.
+                    // Only while a local node runs this network, or to keep it.
                     choosable: root.ready && !root.networkLocked && (root.localNodeOn || root.localNodeAvailable)
                     onPicked: root.pickInLogos()
                 }
@@ -1119,6 +1140,29 @@ Item {
                     Layout.fillWidth: true
                     Layout.leftMargin: d.choiceIndent
                     spacing: Theme.spacing.tiny
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        LogosText { text: "Provider"; color: Theme.palette.textTertiary }
+                        LogosButton {
+                            objectName: "providerAutoButton"
+                            text: (root.configuredLocalNodeModule === "" ? "✓ " : "") + "Auto"
+                            enabled: root.ready && !root.networkLocked
+                            onClicked: root.setLocalNodeModule("")
+                        }
+                        LogosButton {
+                            objectName: "providerZebraButton"
+                            text: (root.configuredLocalNodeModule === "zebrad_module" ? "✓ " : "") + "Zebra"
+                            enabled: root.ready && !root.networkLocked
+                            onClicked: root.setLocalNodeModule("zebrad_module")
+                        }
+                        LogosButton {
+                            objectName: "providerZakuraButton"
+                            text: (root.configuredLocalNodeModule === "zakurad_module" ? "✓ " : "") + "Zakura"
+                            enabled: root.ready && !root.networkLocked
+                            onClicked: root.setLocalNodeModule("zakurad_module")
+                        }
+                    }
                     LogosText {
                         objectName: "localNodeState"
                         Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.Wrap
@@ -1132,10 +1176,38 @@ Item {
                         color: Theme.palette.textSecondary
                         text: root.localNodeDetail()
                     }
+                    LogosText {
+                        objectName: "localNodePrunedLine"
+                        Layout.fillWidth: true
+                        visible: root.localPruned
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Theme.palette.textTertiary
+                        text: "Pruned storage"
+                              + (root.localStatus && root.localStatus.lowestRetainedHeight >= 0
+                                 ? " (retained from block " + root.fmtHeight(root.localStatus.lowestRetainedHeight) + ")"
+                                 : "")
+                              + ". The wallet can't read history from before that unless you allow the public servers for it."
+                    }
+                    LogosSwitch {
+                        objectName: "prunedFallbackSwitch"
+                        visible: root.localPruned
+                        text: "Read pruned history from the public servers (over Tor)"
+                        checkable: false
+                        checked: root.serversInfo.prunedFallback === true
+                        enabled: root.ready && !root.networkLocked
+                        onClicked: root.setPrunedFallback(!checked)
+                    }
+                    LogosText {
+                        objectName: "prunedFallbackNote"
+                        visible: root.localPruned && root.serversInfo.prunedFallback === true
+                        Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap; color: Theme.palette.textTertiary
+                        text: "Those servers see which transparent addresses this wallet looks up, and which transactions it fetches."
+                    }
                     // The button, and why it did nothing beside it, or under it when there is no room.
                     LogosItemLayout {
                         Layout.fillWidth: true
-                        leading: [ LogosButton { objectName: "manageLocalNodeButton"; text: "Open Zcash Zebra Node…"; enabled: root.ready
+                        leading: [ LogosButton { objectName: "manageLocalNodeButton"; text: "Open " + root.activeLocalNodeName + "…"; enabled: root.ready
                                                  onClicked: root.manageLocalNode() } ]
                         LogosText { objectName: "localNodeNote"; visible: text !== ""; textFormat: Text.PlainText
                                     wrapMode: Text.Wrap; color: Theme.palette.error; text: root.localNodeNote }
@@ -1144,8 +1216,8 @@ Item {
                         objectName: "localNodePeersLine"
                         visible: root.inLogosChosen
                         Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap; color: Theme.palette.textTertiary
-                        text: "Zebra reaches its peers directly: it has no Tor setting, here or in the Zcash Zebra Node app. "
-                              + "Its peers see that this computer runs a Zcash node."
+                        text: (root.zakuraActive ? "Zakura" : "Zebra") + " reaches its peers directly: it has no Tor setting, here or in the "
+                              + root.activeLocalNodeName + " app. Its peers see that this computer runs a Zcash node."
                     }
                     LogosText {
                         objectName: "localNodeCrossCheck"

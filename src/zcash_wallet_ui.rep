@@ -78,6 +78,7 @@ class ZcashWalletUi
     // ask withdraws the same intent's request still open.
     SLOT(void askTorManage())
     SLOT(void askNodeConfigure(QString network))
+    SLOT(void askZakuraConfigure(QString network))
     // How a request ended: "ok", or intents_module's error code (unavailable, cancelled, timeout,
     // failed, ...). The view words it.
     SIGNAL(intentAsked(QString intent, QString outcome))
@@ -137,8 +138,11 @@ class ZcashWalletUi
     // Off: the server is reached without Tor. https servers only: the user's own network never
     // goes through Tor, and an onion service always does.
     SLOT(QString setServerTor(QString id, bool tor))
-    // Reads from zebrad_module over Logos IPC; broadcasts stay on the servers.
+    // Reads from zebrad_module or zakurad_module over Logos IPC; broadcasts stay on the servers.
     SLOT(QString setLocalNode(bool enabled))
+    // Selects which local-node module handles local reads: zebrad_module, zakurad_module or "" (auto).
+    SLOT(QString setLocalNodeModule(QString module))
+    SLOT(QString setPrunedFallback(bool on))
     // Where the chain comes from: public, local (Zebra in Logos) or own (the address saved below).
     SLOT(QString setChainSource(QString source))
     // A lightwalletd the user runs, made the source; tor applies to an internet host only. "" forgets it.

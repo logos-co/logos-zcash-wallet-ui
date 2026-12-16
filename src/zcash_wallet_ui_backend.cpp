@@ -1117,6 +1117,14 @@ QString ZcashWalletUiBackend::setLocalNode(bool enabled) {
     return o.value("ok").toBool() ? QString() : o.value("error").toString(QStringLiteral("the wallet backend did not answer"));
 }
 
+QString ZcashWalletUiBackend::setLocalNodeModule(QString module) {
+    return settingsByName("set_local_node_module", {module});
+}
+
+QString ZcashWalletUiBackend::setPrunedFallback(bool on) {
+    return settingsByName("set_pruned_fallback", {on});
+}
+
 // A settings change the pinned backend may predate: an older one says so instead of failing quietly.
 QString ZcashWalletUiBackend::settingsByName(const char *method, const QVariantList &args) {
     if (closing(method)) return kClosing;
@@ -1426,6 +1434,10 @@ void ZcashWalletUiBackend::askTorManage() {
 
 void ZcashWalletUiBackend::askNodeConfigure(QString network) {
     askIntent(QStringLiteral("zcash.node.configure"), QJsonObject{{"network", network}});
+}
+
+void ZcashWalletUiBackend::askZakuraConfigure(QString network) {
+    askIntent(QStringLiteral("zcash.zakura.configure"), QJsonObject{{"network", network}});
 }
 
 void ZcashWalletUiBackend::askIntent(const QString &intent, const QJsonObject &params) {

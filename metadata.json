@@ -40,6 +40,10 @@
       "cardinality": "single"
     },
     {
+      "intent": "zcash.zakura.configure",
+      "cardinality": "single"
+    },
+    {
       "intent": "tor.manage",
       "cardinality": "single"
     }
