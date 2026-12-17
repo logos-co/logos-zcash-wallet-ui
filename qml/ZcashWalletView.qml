@@ -246,7 +246,7 @@ Item {
     property bool ownAddressOpen: false
     readonly property bool ownNodeChosen: chainSource !== "public" || ownNodeOpen
     readonly property bool inLogosChosen: chainSource === "local" && !ownAddressOpen
-    // In Logos is the default place: picked when "Your own node" opens, applied once Zebra runs.
+    // In Logos is the default place: saved as soon as "Your own node" is picked, node running or not.
     readonly property bool inLogosPreselected: chainSource === "public" && ownNodeOpen && !ownAddressOpen
     // The "Reach it through Tor" switch before Save; null follows the saved server.
     property var ownTorPick: null
@@ -810,7 +810,7 @@ Item {
         if (root.chainSource !== "local") root.setLocalNode(true)
     }
     function takeInLogos() {
-        if (root.inLogosPreselected && root.localNodeAvailable && root.ready && !root.networkLocked) root.pickInLogos()
+        if (root.inLogosPreselected && root.ready && !root.networkLocked) root.pickInLogos()
     }
     // With an address saved before, it is used again at once; otherwise the field waits for one.
     function pickAtAddress() {
@@ -1127,10 +1127,10 @@ Item {
                 }
                 LogosText {
                     objectName: "ownNodePickLine"
-                    visible: root.chainSource === "public" && !root.ownAddressOpen
+                    visible: root.inLogosChosen && !root.localNodeAvailable
                     Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap; color: Theme.palette.textTertiary
-                    text: "In Logos takes over once " + root.localNodeShort + " is running for " + (root.activeNetwork || "this network")
-                          + ". Until then the wallet keeps using public sources."
+                    text: "The wallet reads only from your node in Logos, so it waits while " + root.localNodeShort
+                          + " isn't running for " + (root.activeNetwork || "this network") + "."
                 }
 
                 // In Logos: the local node (Zebra or Zakura) this computer runs, read over Logos IPC.
@@ -1140,8 +1140,7 @@ Item {
                     label: "In Logos"
                     info: "A Zcash node (Zebra or Zakura) running on this computer."
                     selected: root.inLogosChosen || root.inLogosPreselected
-                    // Only while a local node runs this network, or to keep it.
-                    choosable: root.ready && !root.networkLocked && (root.localNodeOn || root.localNodeAvailable)
+                    choosable: root.ready && !root.networkLocked
                     onPicked: root.pickInLogos()
                 }
                 ColumnLayout {
