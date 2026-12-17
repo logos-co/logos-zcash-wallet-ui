@@ -326,7 +326,8 @@ Item {
         function (v) {
             expect("your own node: picked, Use Tor for gone", [vis("sourceOwn").checked, vis("torUsePane")], [true, null])
             expect("...on your own node", shownAny("ownNodeBranch"), true)
-            expect("...saying the wallet stays on public sources until then", shownAny("ownNodePickLine"), true)
+            expect("...saved as In Logos at once, node running or not", [fake.last("setLocalNode"), v.chainSource], [["setLocalNode", true], "local"])
+            expect("...saying the wallet waits for the node", shownAny("ownNodePickLine"), true)
             click("networkSheetDone")
             expect("...Save still stores the mode", fake.last("setTorUse"), ["setTorUse", "identifying"])
         },
@@ -425,17 +426,18 @@ Item {
         },
         function (v) {
             expect("your own node: picked before anything is saved", [prop("sourceOwn", "checked"), prop("sourcePublic", "checked")], [true, false])
-            expect("...nothing sent yet", fake.count("setChainSource") + fake.count("setLocalNode"), 0)
+            expect("...In Logos saved at once, though no node runs", [fake.count("setLocalNode"), fake.last("setLocalNode"), v.chainSource],
+                   [2, ["setLocalNode", true], "local"])
             expect("...one note of benefits and costs, behind its i", [findAll(view.item, "ownNodeNote", 0, []).length, visCount("ownNodeNote"),
                    shownAny("sourceOwnInfo")], [1, 0, true])
-            expect("...no Use Tor for, no Which Tor, no servers",
-                   [shownAny("torUseSetting_identifying"), shownAny("publicTorBuiltIn"), shownAny("localSendsTorBuiltIn"),
-                    shownAny("addServerPane"), shownAny("serverRows")], [false, false, false, false, false])
-            expect("...In Logos off while Zebra is not running", prop("ownNodeInLogos", "enabled"), false)
-            expect("...but preselected, the default place", [prop("ownNodeInLogos", "checked"), prop("ownNodeAtAddress", "checked")], [true, false])
-            expect("...taking over once a node runs: Auto, none found", vis("ownNodePickLine") ? vis("ownNodePickLine").text : "",
-                   "In Logos takes over once Zebra or Zakura is running for mainnet. Until then the wallet keeps using public sources.")
-            expect("...with no sending choice until it does", shownAny("localSendsPane"), false)
+            expect("...no Use Tor for, no public Tor, no servers",
+                   [shownAny("torUseSetting_identifying"), shownAny("publicTorBuiltIn"), shownAny("addServerPane"), shownAny("serverRows")],
+                   [false, false, false, false])
+            expect("...In Logos choosable while no node runs", prop("ownNodeInLogos", "enabled"), true)
+            expect("...and picked, the default place", [prop("ownNodeInLogos", "checked"), prop("ownNodeAtAddress", "checked")], [true, false])
+            expect("...the wallet waits for the node: Auto, none found", vis("ownNodePickLine") ? vis("ownNodePickLine").text : "",
+                   "The wallet reads only from your node in Logos, so it waits while Zebra or Zakura isn't running for mainnet.")
+            expect("...with its sending choice already", shownAny("localSendsPane"), true)
             vis("manageLocalNodeButton").clicked()
             expect("Open Zcash Zebra Node has the backend ask zcash.node.configure for this network",
                    fake.last("askNodeConfigure"), ["askNodeConfigure", "mainnet"])
@@ -447,9 +449,10 @@ Item {
         },
         function (v) {
             expect("In Logos on once Zebra runs this network", prop("ownNodeInLogos", "enabled"), true)
-            expect("...and preselected, it takes over by itself", [fake.count("setLocalNode"), v.chainSource], [1, "local"])
+            expect("...already In Logos, nothing more sent", [fake.count("setLocalNode"), v.chainSource], [2, "local"])
+            expect("...and the waiting line gone", shownAny("ownNodePickLine"), false)
             click("ownNodeInLogos")
-            expect("...picking it again sends nothing more", [fake.count("setLocalNode"), fake.last("setLocalNode")], [1, ["setLocalNode", true]])
+            expect("...picking it again sends nothing more", [fake.count("setLocalNode"), fake.last("setLocalNode")], [2, ["setLocalNode", true]])
         },
         function (v) {
             expect("In Logos: picked", [prop("ownNodeInLogos", "checked"), prop("ownNodeAtAddress", "checked")], [true, false])
@@ -552,7 +555,7 @@ Item {
         function (v) {
             click("sourceOwn")
             expect("your own node with Zebra running: In Logos at once", [fake.count("setLocalNode"), fake.last("setLocalNode")],
-                   [2, ["setLocalNode", true]])
+                   [3, ["setLocalNode", true]])
             expect("...even with an address saved before", [v.chainSource, prop("ownNodeInLogos", "checked"), prop("ownNodeAtAddress", "checked")],
                    ["local", true, false])
             click("sourcePublic")

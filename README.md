@@ -44,10 +44,10 @@ names `zcash_wallet_ui` refuses it as `not authorized`.
   network it names. Each setting shows only while it can change something. While a wallet is open the
   sheet keeps its shape but is read-only: changes apply when a wallet opens.
   - **Your own node**, its benefits, costs and where payments go behind an "i", then where it
-    runs. Picked from public sources, it preselects **In Logos**, which takes over at once when
-    Zebra runs this network, or as soon as it does while the choice stays open:
+    runs. Picked from public sources, it saves **In Logos** at once, whether or not a node runs
+    this network; until one does, the wallet waits for it:
     - **In Logos**: the Zebra node of the Zcash Zebra Node app, read over Logos IPC
-      (`set_local_node`). It can be picked only while Zebra runs this network. Its state,
+      (`set_local_node`). Its state,
       height and peers show here, with **Open Zcash Zebra Node…** (`zcash.node.configure`) and
       the last check of its chain against a server. Zebra reaches its peers without Tor.
       **Sending payments**: **Through public servers, over Tor** (Recommended), where every

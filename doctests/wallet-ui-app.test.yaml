@@ -478,11 +478,12 @@ sections:
               property: "visible"
               value: true
               timeout: 5000
-            - name: "In Logos is off: no Zebra runs here"
+            - name: "In Logos is saved at once, though no node runs here"
               action: expect_property
-              find_value: "ownNodeInLogos"
-              property: "enabled"
-              value: false
+              find_value: "zcashWalletRoot"
+              property: "chainSource"
+              value: "local"
+              timeout: 15000
             - name: "Pick At an address"
               action: call_method
               find_value: "ownNodeAtAddress"
