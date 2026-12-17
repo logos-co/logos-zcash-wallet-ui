@@ -40,6 +40,7 @@ public:
 
     void askTorManage() override;
     void askNodeConfigure(QString network) override;
+    void askZakuraConfigure(QString network) override;
 
     void setActiveNetwork(QString network) override;
     void openWallet(QString name, QString password) override;
@@ -75,6 +76,8 @@ public:
     QString setServerEnabled(QString id, bool enabled) override;
     QString setServerTor(QString id, bool tor) override;
     QString setLocalNode(bool enabled) override;
+    QString setLocalNodeModule(QString module) override;
+    QString setPrunedFallback(bool on) override;
     QString setChainSource(QString source) override;
     QString setOwnServer(QString address, bool tor) override;
     QString setLocalSends(QString via) override;

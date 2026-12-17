@@ -53,6 +53,7 @@ Item {
         signal intentAsked(string intent, string outcome)
         function askTorManage() { note("askTorManage", []) }
         function askNodeConfigure(network) { note("askNodeConfigure", [network]) }
+        function askZakuraConfigure(network) { note("askZakuraConfigure", [network]) }
         // Answers the request named, as the backend does; one it no longer holds stays as it is.
         function dismissUnlock(request) {
             note("dismissUnlock", [request])
@@ -109,6 +110,12 @@ Item {
         }
         function setLocalNode(enabled) {
             note("setLocalNode", [enabled]); patchServers({ localNode: enabled, chainSource: enabled ? "local" : "public" }); return ""
+        }
+        function setLocalNodeModule(mod) {
+            note("setLocalNodeModule", [mod]); patchServers({ localNodeModule: mod }); return ""
+        }
+        function setPrunedFallback(on) {
+            note("setPrunedFallback", [on]); patchServers({ prunedFallback: on }); return ""
         }
         function setChainSource(source) {
             note("setChainSource", [source]); patchServers({ chainSource: source, localNode: source === "local" }); return ""
@@ -836,7 +843,39 @@ Item {
             scene.dialogNames.forEach(function (n) { find(n).open() })
         },
         function (v) {},
-        function (v) { scene.dialogNames.forEach(function (n) { scene.dialogCheck(n, false) }) }
+        function (v) { scene.dialogNames.forEach(function (n) { scene.dialogCheck(n, false) }) },
+        function (v) {
+            click("networkSettingsButton")
+        },
+        function (v) {
+            click("sourceOwn")
+        },
+        function (v) {
+            fake.localNodeJson = JSON.stringify({
+                available: true, network: "mainnet", module: "zakurad_module",
+                status: { state: "running", network: "mainnet", height: 200, estimatedHeight: 200, peers: 6,
+                          pruned: true, storageMode: "pruned", lowestRetainedHeight: 190 }
+            })
+            click("providerZakuraButton")
+            expect("provider button selects zakurad_module", fake.last("setLocalNodeModule"), ["setLocalNodeModule", "zakurad_module"])
+        },
+        function (v) {
+            expect("Zakura pruned notice shows retention height", shownAny("localNodePrunedLine"), true)
+            expect("pruned history stays off the public servers until allowed", prop("prunedFallbackSwitch", "checked"), false)
+            expect("no lookup warning while it is off", shownAny("prunedFallbackNote"), false)
+            click("prunedFallbackSwitch")
+            expect("the switch asks the backend", fake.last("setPrunedFallback"), ["setPrunedFallback", true])
+        },
+        function (v) {
+            expect("allowed: the switch is on", prop("prunedFallbackSwitch", "checked"), true)
+            expect("allowed: the lookup warning shows", shownAny("prunedFallbackNote"), true)
+            expect("Zakura status line names Zakura", String(prop("localNodeState", "text")).indexOf("Zakura") === 0, true)
+            vis("manageLocalNodeButton").clicked()
+            expect("Open Zakura asks zcash.zakura.configure through the backend", fake.last("askZakuraConfigure"), ["askZakuraConfigure", "mainnet"])
+            click("providerAutoButton")
+            click("sourcePublic")
+            v.closeSheets()
+        }
     ]
     property int step: 0
     Timer {
