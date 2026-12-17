@@ -433,8 +433,8 @@ Item {
                     shownAny("addServerPane"), shownAny("serverRows")], [false, false, false, false, false])
             expect("...In Logos off while Zebra is not running", prop("ownNodeInLogos", "enabled"), false)
             expect("...but preselected, the default place", [prop("ownNodeInLogos", "checked"), prop("ownNodeAtAddress", "checked")], [true, false])
-            expect("...taking over once Zebra runs", vis("ownNodePickLine") ? vis("ownNodePickLine").text : "",
-                   "In Logos takes over once Zebra is running for mainnet. Until then the wallet keeps using public sources.")
+            expect("...taking over once a node runs: Auto, none found", vis("ownNodePickLine") ? vis("ownNodePickLine").text : "",
+                   "In Logos takes over once Zebra or Zakura is running for mainnet. Until then the wallet keeps using public sources.")
             expect("...with no sending choice until it does", shownAny("localSendsPane"), false)
             vis("manageLocalNodeButton").clicked()
             expect("Open Zcash Zebra Node has the backend ask zcash.node.configure for this network",
@@ -872,7 +872,17 @@ Item {
             expect("Zakura status line names Zakura", String(prop("localNodeState", "text")).indexOf("Zakura") === 0, true)
             vis("manageLocalNodeButton").clicked()
             expect("Open Zakura asks zcash.zakura.configure through the backend", fake.last("askZakuraConfigure"), ["askZakuraConfigure", "mainnet"])
+            expect("...and so does the sending note", v.ownSendsNote.indexOf("Zakura in Logos") >= 0, true)
             click("providerAutoButton")
+        },
+        function (v) {
+            fake.localNodeJson = JSON.stringify({ available: false, network: "mainnet", module: "zebrad_module", nodes: [],
+                                                  error: "neither zebrad_module nor zakurad_module is loaded" })
+        },
+        function (v) {
+            expect("Auto with no node app: no module names, both apps named", prop("localNodeDetail", "text"),
+                   "The Zcash Zebra Node or Zcash Zakura Node app installs and runs one.")
+            expect("...and either node in the sending note", v.ownSendsNote.indexOf("Zebra or Zakura in Logos") >= 0, true)
             click("sourcePublic")
             v.closeSheets()
         }

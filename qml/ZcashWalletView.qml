@@ -156,6 +156,9 @@ Item {
     readonly property string activeLocalNodeModule: configuredLocalNodeModule || localNode.module || "zebrad_module"
     readonly property bool zakuraActive: activeLocalNodeModule === "zakurad_module"
     readonly property string activeLocalNodeName: zakuraActive ? "Zcash Zakura Node" : "Zcash Zebra Node"
+    // The node picked, or in Auto the one found; either while none is.
+    readonly property string localNodeShort: configuredLocalNodeModule !== "" || !!localNode.status
+                                             ? (zakuraActive ? "Zakura" : "Zebra") : "Zebra or Zakura"
     readonly property bool localPruned: !!localStatus && (localStatus.pruned === true || localStatus.storageMode === "pruned")
     readonly property var localNodes: Array.isArray(localNode.nodes) ? localNode.nodes : []
     // As the node module decides: with no enabled server taking broadcasts, the node sends them.
@@ -192,7 +195,7 @@ Item {
     // The Node sheet's words, shared with the Bitcoin and Monero wallets.
     readonly property string torUseIntro: "Your own node is the most private. Public sources are run by other people."
     function torUseNetworkLine() { return "For " + (root.torUseNetwork || "this network") + ". Each network has its own setting." }
-    readonly property string ownNodeSummary: "A Zebra node, in Logos or at an address."
+    readonly property string ownNodeSummary: "A Zebra or Zakura node, in Logos or at an address."
     readonly property string publicSummary: "Zcash servers run by other people."
     readonly property string torUseTorIntro: "Tor hides your IP address, which can reveal where you are, from public sources, but "
                                              + "it is slower than a direct connection."
@@ -702,7 +705,13 @@ Item {
         const l = root.localNode
         const s = l.status
         if (l.network === undefined) return ""
-        if (!s) return (l.error ? l.error + ". " : "") + "The " + root.activeLocalNodeName + " app installs and runs it."
+        if (!s) {
+            // "… is not loaded" is what Not installed already says; other errors are shown.
+            const why = l.error && !/ is (not )?loaded$| is not installed$/.test(l.error) ? l.error + ". " : ""
+            return why + (root.configuredLocalNodeModule === ""
+                          ? "The Zcash Zebra Node or Zcash Zakura Node app installs and runs one."
+                          : "The " + root.activeLocalNodeName + " app installs and runs it.")
+        }
         const st = s.state || "unknown"
         if (l.available !== true) {
             if (st === "running") return "It is running " + (s.network || "another network") + "; this wallet is on " + root.activeNetwork + "."
@@ -782,10 +791,10 @@ Item {
     // An older node module sends through a server at an address always.
     readonly property string ownSendsNote: ownSendsKnown
         ? "<b>Sending:</b> payments go as Sending payments says: through public servers over Tor, the default, or through "
-          + "your node. Zebra in Logos then passes them to its peers from this computer's IP address; a server at an "
+          + "your node. " + root.localNodeShort + " in Logos then passes them to its peers from this computer's IP address; a server at an "
           + "address hands them to its node, which passes them to its peers."
-        : "<b>Sending:</b> with Zebra in Logos, payments go as Sending payments says: through public servers over Tor, the "
-          + "default, or through Zebra, which passes them to its peers from this computer's IP address. A server at an "
+        : "<b>Sending:</b> with " + root.localNodeShort + " in Logos, payments go as Sending payments says: through public servers over Tor, the "
+          + "default, or through your node, which passes them to its peers from this computer's IP address. A server at an "
           + "address always hands them to its node, which passes them to its peers."
     // How your own server's address is reached: "lan", "onion" or "internet"; "" with none typed.
     function ownAddressKind(text) {
@@ -1120,7 +1129,7 @@ Item {
                     objectName: "ownNodePickLine"
                     visible: root.chainSource === "public" && !root.ownAddressOpen
                     Layout.fillWidth: true; Layout.preferredWidth: 1; wrapMode: Text.Wrap; color: Theme.palette.textTertiary
-                    text: "In Logos takes over once Zebra is running for " + (root.activeNetwork || "this network")
+                    text: "In Logos takes over once " + root.localNodeShort + " is running for " + (root.activeNetwork || "this network")
                           + ". Until then the wallet keeps using public sources."
                 }
 
@@ -1299,7 +1308,7 @@ Item {
                             Layout.fillWidth: true
                             name: "localSends_node"
                             label: "Through your node"
-                            info: "No server is contacted, but Zebra's peers can tell this computer sent it."
+                            info: "No server is contacted, but your node's peers can tell this computer sent it."
                             selected: root.localSends === "node"
                             choosable: root.ready && !root.networkLocked
                             onPicked: if (!selected) root.networkCall(backend.setLocalSends("node"), "sends")
